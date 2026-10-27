@@ -6,6 +6,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class HelloController {
 
+    @GetMapping("/api/shows/demo")
+    public String showDemo() {
+        return "星河音乐会";
+    }
     @GetMapping("/hello")
     public String hello() {
         String projectName = "Ticket Cloud";
@@ -16,8 +20,8 @@ public class HelloController {
     }
     @GetMapping("/debug/price")
     public String calculatePrice() {
-        int unitPrice = 199;
-        int quantity = 2;
+        int unitPrice = 100;
+        int quantity = 3;
         int discountPercent = 90;
 
         int originalAmount = unitPrice * quantity;
@@ -29,6 +33,7 @@ public class HelloController {
     private double calculateDiscount(int amount, int percent) {
         double rate = percent / 100.0;
         double result = amount * rate;
+        if (result >= 300)result -= 30;
         return result;
     }
 }
