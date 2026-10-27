@@ -21,8 +21,14 @@ public class HelloController {
         int discountPercent = 90;
 
         int originalAmount = unitPrice * quantity;
-        int finalAmount = originalAmount * (discountPercent / 100);
+        double finalAmount = calculateDiscount(originalAmount, discountPercent);
 
         return "折后总价：" + finalAmount;
+    }
+
+    private double calculateDiscount(int amount, int percent) {
+        double rate = percent / 100.0;
+        double result = amount * rate;
+        return result;
     }
 }
