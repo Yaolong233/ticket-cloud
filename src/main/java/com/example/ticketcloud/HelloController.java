@@ -8,7 +8,7 @@ public class HelloController {
 
     @GetMapping("/api/shows/demo")
     public String showDemo() {
-        return "星河音乐会 周五场";
+        return "星河音乐会·周末专场（周六场）";
     }
     @GetMapping("/hello")
     public String hello() {
