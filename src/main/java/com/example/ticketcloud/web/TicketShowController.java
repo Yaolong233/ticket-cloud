@@ -4,6 +4,7 @@ import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.catalog.model.TicketShow;
 import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.catalog.service.TicketShowService;
+import com.example.ticketcloud.web.dto.CreateTicketSessionRequest;
 import com.example.ticketcloud.web.dto.CreateTicketShowRequest;
 import com.example.ticketcloud.web.dto.TicketSessionResponse;
 import com.example.ticketcloud.web.dto.TicketShowResponse;
@@ -11,6 +12,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -60,7 +62,7 @@ public class TicketShowController {
         return ResponseEntity.ok(ticketSessionsResponses);
     }
     @PostMapping("/api/dev/shows")
-    public ResponseEntity<TicketShowResponse> create(@Valid @RequestBody  CreateTicketShowRequest request){
+    public ResponseEntity<TicketShowResponse> createShow(@Valid @RequestBody  CreateTicketShowRequest request){
         TicketShow show = ticketShowService.create(
             request.getTitle(),
             request.getDescription(),
@@ -72,5 +74,45 @@ public class TicketShowController {
         response.setDescription(request.getDescription());
         response.setPosterUrl(request.getPosterUrl());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+    @PostMapping("/api/dev/shows/{id}/sessions")
+    public ResponseEntity<TicketSessionResponse> createSession(
+            @PathVariable("id") Long showId,
+            @Valid @RequestBody CreateTicketSessionRequest request) {
+
+        TicketSession session;
+        try {
+            session = ticketSessionService.create(
+                    showId,
+                    request.getVenueName(),
+                    request.getStartTime(),
+                    request.getSaleStartTime(),
+                    request.getSaleEndTime(),
+                    request.getMaxBuyLimit()
+            );
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
+        }
+
+        if (session == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        TicketSessionResponse response = new TicketSessionResponse();
+        response.setId(session.getId().toString());
+        response.setShowId(session.getShowId().toString());
+        response.setVenueName(session.getVenueName());
+        response.setStartTime(session.getStartTime().toInstant(ZoneOffset.UTC));
+        response.setSaleStartTime(
+                session.getSaleStartTime().toInstant(ZoneOffset.UTC));
+        response.setSaleEndTime(
+                session.getSaleEndTime().toInstant(ZoneOffset.UTC));
+        response.setStatus(session.getStatus());
+        response.setMaxBuyLimit(session.getMaxBuyLimit());
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
     }
 }

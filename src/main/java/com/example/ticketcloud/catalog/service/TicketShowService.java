@@ -19,7 +19,12 @@ public class TicketShowService {
         show.setTitle(title);
         show.setDescription(description);
         show.setPosterUrl(posterUrl);
-        ticketShowMapper.insert(show);
+        int affectedRows = ticketShowMapper.insert(show);
+
+        if (affectedRows != 1) {
+            throw new IllegalStateException("创建演出失败，插入行数不符合预期");
+        }
+
         return show;
     }
 }
