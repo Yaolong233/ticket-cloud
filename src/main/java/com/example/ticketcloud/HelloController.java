@@ -1,11 +1,24 @@
 package com.example.ticketcloud;
 
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
 
 @RestController
 public class HelloController {
+    @PostMapping("/debug/request")
+    public Map<String, Object> inspectRequest(
+            @RequestHeader("X-Request-Id") String requestId,
+            @RequestHeader(value = "Authorization", required = false)
+            String authorization,
+            @RequestBody Map<String, Object> body) {
 
+        return Map.of(
+                "requestId", requestId,
+                "authorizationPresent", authorization != null,
+                "receivedBody", body
+        );
+    }
     @GetMapping("/api/shows/demo")
     public String showDemo() {
         return "星河音乐会·周末专场（周六场）";
@@ -36,4 +49,5 @@ public class HelloController {
         if (result >= 300)result -= 30;
         return result;
     }
+
 }

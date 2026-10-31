@@ -1,0 +1,6 @@
+server:
+  8080
+ticket:
+  name: "ticket-cloud"
+  enabled: true
+  max-seats-per-order: 4

@@ -1,0 +1,11 @@
+{
+  "sessionid" : "123",
+  "seatid" : ["501" , "502"],
+  "age" :  123,
+  "possible" : null,
+  "hello" : {
+    "age" : 18,
+    "length" : 18
+  },
+  "man" : true
+}
