@@ -22,6 +22,9 @@ public class TicketSessionService {
         }
         return ticketSessionMapper.findByShowId(showId);
     }
+    public TicketSession findByIdForUpdate(Long id){
+        return ticketSessionMapper.findByIdForUpdate(id);
+    }
     public TicketSession create(
             Long showId,
             String venueName,

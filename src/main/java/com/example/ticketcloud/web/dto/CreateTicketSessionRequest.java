@@ -1,15 +1,30 @@
 package com.example.ticketcloud.web.dto;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.apache.ibatis.annotations.Insert;
 
 import java.time.Instant;
 
 public class CreateTicketSessionRequest {
+    @NotBlank
+    @Size(max = 200)
     private String venueName;
+
+    @NotNull
     private Instant startTime;
+
+    @NotNull
     private Instant saleStartTime;
+
+    @NotNull
     private Instant saleEndTime;
-    private int maxBuyLimit;
+
+    @NotNull
+    @Positive
+    private Integer maxBuyLimit;
 
     public String getVenueName() {
         return venueName;
@@ -43,7 +58,7 @@ public class CreateTicketSessionRequest {
         this.saleEndTime = saleEndTime;
     }
 
-    public int getMaxBuyLimit() {
+    public Integer getMaxBuyLimit() {
         return maxBuyLimit;
     }
 
