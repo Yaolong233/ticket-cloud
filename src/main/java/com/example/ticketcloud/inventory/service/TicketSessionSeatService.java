@@ -34,4 +34,7 @@ public class TicketSessionSeatService {
         }
         return seats.size();
     }
+    public List<TicketSessionSeat> findBySessionId(Long sessionId){
+        return ticketSessionSeatMapper.findBySessionId(sessionId);
+    }
 }

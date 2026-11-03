@@ -1,12 +1,14 @@
 package com.example.ticketcloud.web;
 
 import com.example.ticketcloud.application.SeatInitializationService;
+import com.example.ticketcloud.application.SeatQueryService;
 import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import com.example.ticketcloud.web.dto.CreateSessionSeatRequest;
 import com.example.ticketcloud.web.dto.CreateTicketSessionRequest;
 import com.example.ticketcloud.web.dto.InitializeSessionSeatsRequest;
+import com.example.ticketcloud.web.dto.TicketSessionSeatResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,8 +22,11 @@ import java.util.Map;
 @RestController
 public class TicketSessionController {
     private final SeatInitializationService seatInitializationService;
-    TicketSessionController(SeatInitializationService seatInitializationService){
+    private final SeatQueryService seatQueryService;
+
+    TicketSessionController(SeatInitializationService seatInitializationService, SeatQueryService seatQueryService){
         this.seatInitializationService = seatInitializationService;
+        this.seatQueryService = seatQueryService;
     }
     @PostMapping("/api/dev/sessions/{id}/seats")
     public ResponseEntity<Map<String , Integer>> initializeSeats(@PathVariable("id")Long sessionId , @Valid @RequestBody InitializeSessionSeatsRequest request){
@@ -56,5 +61,31 @@ public class TicketSessionController {
             }
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("seatCount", seatCount));
         }
+    @GetMapping("/api/dev/sessions/{id}/seats")
+    public ResponseEntity<List<TicketSessionSeatResponse>> findSeatsBySessionId(
+            @PathVariable("id") Long sessionId){
+        List<TicketSessionSeat> seats = seatQueryService.findBySessionId(sessionId);
+        if(seats == null){
+            return ResponseEntity.notFound().build();
+        }
+        List<TicketSessionSeatResponse> responses = new ArrayList<>();
+        for (TicketSessionSeat seat : seats) {
+            TicketSessionSeatResponse response = new TicketSessionSeatResponse();
 
+            response.setId(seat.getId().toString());
+            response.setSessionId(seat.getSessionId().toString());
+            response.setZoneCode(seat.getZoneCode());
+            response.setZoneName(seat.getZoneName());
+            response.setRowNo(seat.getRowNo());
+            response.setSeatLabel(seat.getSeatLabel());
+            response.setSegmentNo(seat.getSegmentNo());
+            response.setPositionNo(seat.getPositionNo());
+            response.setSeatOffset(seat.getSeatOffset());
+            response.setPrice(seat.getPrice().toPlainString());
+            response.setStatus(seat.getStatus());
+
+            responses.add(response);
+        }
+        return ResponseEntity.ok(responses);
+    }
 }
