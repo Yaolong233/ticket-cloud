@@ -4,6 +4,8 @@ import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import org.apache.ibatis.annotations.*;
 
+import java.util.List;
+
 @Mapper
 public interface TicketSessionSeatMapper {
     @Select("select count(*) from ticket_session_seat where session_id = #{sessionId}")
@@ -37,5 +39,25 @@ INSERT INTO ticket_session_seat (
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(TicketSessionSeat seat);
 
+
+    @Select("""
+    SELECT
+        id,
+        session_id AS sessionId,
+        zone_code AS zoneCode,
+        zone_name AS zoneName,
+        row_no AS rowNo,
+        seat_label AS seatLabel,
+        segment_no AS segmentNo,
+        position_no AS positionNo,
+        seat_offset AS seatOffset,
+        price,
+        status
+    FROM ticket_session_seat
+    WHERE session_id = #{sessionId}
+    ORDER BY seat_offset ASC
+    """)
+    List<TicketSessionSeat> findBySessionId(
+            @Param("sessionId") Long sessionId);
 
 }

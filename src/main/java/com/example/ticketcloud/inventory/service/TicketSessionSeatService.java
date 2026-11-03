@@ -2,6 +2,7 @@ package com.example.ticketcloud.inventory.service;
 
 import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.catalog.service.TicketSessionService;
+import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.inventory.mapper.TicketSessionSeatMapper;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import org.springframework.stereotype.Service;
@@ -17,7 +18,7 @@ public class TicketSessionSeatService {
     }
     public int initialize(Long sessionId , List<TicketSessionSeat> seats){
         if(ticketSessionSeatMapper.countBySessionId(sessionId) > 0){
-            throw new IllegalStateException("该场次已经初始化过座位");
+            throw new BusinessConflictException("该场次已经初始化过座位");
         }
         int i = 0;
         for(TicketSessionSeat seat : seats){

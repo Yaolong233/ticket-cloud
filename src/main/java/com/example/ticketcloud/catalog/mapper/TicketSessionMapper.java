@@ -38,4 +38,7 @@ public interface TicketSessionMapper {
     @Select(" select id , show_id as showId , venue_name as venueName , start_time as startTime , sale_start_time as saleStartTime " +
             " , sale_end_time as saleEndTime , status , max_buy_limit as maxBuyLimit , created_at as createdAt , updated_at as updatedAt from ticket_session  where id = #{id} for update")
     TicketSession findByIdForUpdate(@Param("id") Long id);
+    @Select(" select id , show_id as showId , venue_name as venueName , start_time as startTime , sale_start_time as saleStartTime " +
+            " , sale_end_time as saleEndTime , status , max_buy_limit as maxBuyLimit , created_at as createdAt , updated_at as updatedAt from ticket_session  where id = #{id}")
+    TicketSession findById(@Param("id") Long id);
 }
