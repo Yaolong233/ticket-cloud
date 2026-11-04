@@ -10,6 +10,7 @@ import com.example.ticketcloud.web.dto.CreateTicketSessionRequest;
 import com.example.ticketcloud.web.dto.InitializeSessionSeatsRequest;
 import com.example.ticketcloud.web.dto.TicketSessionSeatResponse;
 import jakarta.validation.Valid;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -53,6 +54,12 @@ public class TicketSessionController {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     exception.getMessage(),
+                    exception
+            );
+        }catch (DuplicateKeyException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "座位编号或位置重复，请检查提交的座位列表",
                     exception
             );
         }
