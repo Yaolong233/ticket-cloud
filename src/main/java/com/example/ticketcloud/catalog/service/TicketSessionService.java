@@ -68,4 +68,7 @@ public class TicketSessionService {
         }
         return session;
     }
+    public int publishDraft(Long sessionId){
+        return ticketSessionMapper.publishDraft(sessionId);
+    }
 }

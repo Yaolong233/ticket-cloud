@@ -2,6 +2,7 @@ package com.example.ticketcloud.web;
 
 import com.example.ticketcloud.application.SeatInitializationService;
 import com.example.ticketcloud.application.SeatQueryService;
+import com.example.ticketcloud.application.SessionPublicationService;
 import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
@@ -24,10 +25,15 @@ import java.util.Map;
 public class TicketSessionController {
     private final SeatInitializationService seatInitializationService;
     private final SeatQueryService seatQueryService;
+    private final SessionPublicationService sessionPublicationService;
 
-    TicketSessionController(SeatInitializationService seatInitializationService, SeatQueryService seatQueryService){
+    TicketSessionController(
+            SeatInitializationService seatInitializationService,
+            SeatQueryService seatQueryService,
+            SessionPublicationService sessionPublicationService) {
         this.seatInitializationService = seatInitializationService;
         this.seatQueryService = seatQueryService;
+        this.sessionPublicationService = sessionPublicationService;
     }
     @PostMapping("/api/dev/sessions/{id}/seats")
     public ResponseEntity<Map<String , Integer>> initializeSeats(@PathVariable("id")Long sessionId , @Valid @RequestBody InitializeSessionSeatsRequest request){
@@ -94,5 +100,19 @@ public class TicketSessionController {
             responses.add(response);
         }
         return ResponseEntity.ok(responses);
+    }
+    @PostMapping("/api/v1/admin/sessions/{id}/publish")
+    public ResponseEntity<Void> publish(@PathVariable("id") Long sessionId){
+        try {
+            boolean result = sessionPublicationService.publish(sessionId);
+            if(result){
+                return ResponseEntity.noContent().build();
+            }
+            return ResponseEntity.notFound().build();}
+        catch (BusinessConflictException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, exception.getMessage(), exception);
+        }
+
     }
 }

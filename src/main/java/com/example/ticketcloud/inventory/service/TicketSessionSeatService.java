@@ -37,4 +37,7 @@ public class TicketSessionSeatService {
     public List<TicketSessionSeat> findBySessionId(Long sessionId){
         return ticketSessionSeatMapper.findBySessionId(sessionId);
     }
+    public boolean hasSeats(Long sessionId){
+        return ticketSessionSeatMapper.countBySessionId(sessionId) > 0;
+    }
 }
