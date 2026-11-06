@@ -114,5 +114,37 @@ public class TicketShowController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    }
+    @GetMapping("/api/v1/shows/{id}/sessions")
+    public ResponseEntity<List<TicketSessionResponse>> findPublicByShowId(
+            @PathVariable("id") Long showId) {
 
+        List<TicketSession> sessions =
+                ticketSessionService.findPublicByShowId(showId);
+
+        if (sessions == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        List<TicketSessionResponse> responses = new ArrayList<>();
+
+        for (TicketSession session : sessions) {
+            TicketSessionResponse response = new TicketSessionResponse();
+
+            response.setId(session.getId().toString());
+            response.setShowId(session.getShowId().toString());
+            response.setVenueName(session.getVenueName());
+            response.setStartTime(
+                    session.getStartTime().toInstant(ZoneOffset.UTC));
+            response.setSaleStartTime(
+                    session.getSaleStartTime().toInstant(ZoneOffset.UTC));
+            response.setSaleEndTime(
+                    session.getSaleEndTime().toInstant(ZoneOffset.UTC));
+            response.setStatus(session.getStatus());
+            response.setMaxBuyLimit(session.getMaxBuyLimit());
+
+            responses.add(response);
+        }
+
+        return ResponseEntity.ok(responses);
+    }
+}

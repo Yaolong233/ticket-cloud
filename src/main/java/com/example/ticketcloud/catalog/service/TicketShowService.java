@@ -4,11 +4,13 @@ import com.example.ticketcloud.catalog.mapper.TicketShowMapper;
 import com.example.ticketcloud.catalog.model.TicketShow;
 import org.springframework.stereotype.Service;
 
+
 @Service
 public class TicketShowService {
     private final TicketShowMapper ticketShowMapper;
-
-    public TicketShowService(TicketShowMapper ticketShowMapper) {
+    public TicketShowService(
+            TicketShowMapper ticketShowMapper
+    ) {
         this.ticketShowMapper = ticketShowMapper;
     }
     public TicketShow findById(Long id){

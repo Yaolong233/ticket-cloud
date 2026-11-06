@@ -71,4 +71,14 @@ public class TicketSessionService {
     public int publishDraft(Long sessionId){
         return ticketSessionMapper.publishDraft(sessionId);
     }
+    public int stopSale(Long id){
+        return ticketSessionMapper.stopSale(id);
+    }
+
+    public List<TicketSession> findPublicByShowId(Long showId){
+        if (ticketShowService.findById(showId) == null) {
+            return null;
+        }
+        return ticketSessionMapper.findPublicByShowId(showId);
+    }
 }
