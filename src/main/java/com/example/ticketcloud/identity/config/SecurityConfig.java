@@ -18,6 +18,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/dev/**", "/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/v1/sessions/*/seats").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/shows/*/sessions").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/shows/*").permitAll()
                 .anyRequest().authenticated()
         );
         http.logout(logout -> logout

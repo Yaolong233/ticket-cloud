@@ -147,4 +147,17 @@ public class TicketShowController {
 
         return ResponseEntity.ok(responses);
     }
+    @GetMapping("/api/v1/shows/{id}")
+    public ResponseEntity<TicketShowResponse> findPublicById(@PathVariable("id") Long id){
+        TicketShow show = ticketShowService.findById(id);
+        if(show == null){
+            return ResponseEntity.notFound().build();
+        }
+        TicketShowResponse response = new TicketShowResponse();
+        response.setId(show.getId().toString());
+        response.setTitle(show.getTitle());
+        response.setDescription(show.getDescription());
+        response.setPosterUrl(show.getPosterUrl());
+        return ResponseEntity.ok(response);
+    }
 }
