@@ -60,4 +60,24 @@ INSERT INTO ticket_session_seat (
     List<TicketSessionSeat> findBySessionId(
             @Param("sessionId") Long sessionId);
 
+    @Select("""
+    SELECT
+        id,
+        session_id AS sessionId,
+        zone_code AS zoneCode,
+        zone_name AS zoneName,
+        row_no AS rowNo,
+        seat_label AS seatLabel,
+        segment_no AS segmentNo,
+        position_no AS positionNo,
+        seat_offset AS seatOffset,
+        price,
+        status,
+        current_order_id AS currentOrderId,
+        hold_until AS holdUntil
+    FROM ticket_session_seat
+    WHERE id = #{id}
+    FOR UPDATE
+    """)
+    TicketSessionSeat findByIdForUpdate(@Param("id") Long id);
 }
