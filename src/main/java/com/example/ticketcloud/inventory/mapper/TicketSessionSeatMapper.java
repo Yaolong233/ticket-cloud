@@ -1,9 +1,11 @@
 package com.example.ticketcloud.inventory.mapper;
 
+import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import org.apache.ibatis.annotations.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -80,4 +82,19 @@ INSERT INTO ticket_session_seat (
     FOR UPDATE
     """)
     TicketSessionSeat findByIdForUpdate(@Param("id") Long id);
+
+    @Update("""
+    UPDATE ticket_session_seat
+    SET status = 'HELD',
+        current_order_id = #{orderId},
+        hold_until = #{holdUntil}
+    WHERE id = #{id}
+      AND status = 'AVAILABLE'
+    """)
+    int holdAvailableSeat(
+            @Param("id") Long id,
+            @Param("orderId") Long orderId,
+            @Param("holdUntil") LocalDateTime holdUntil);
+
+
 }

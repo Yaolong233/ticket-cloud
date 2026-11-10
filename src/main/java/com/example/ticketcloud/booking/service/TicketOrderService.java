@@ -40,4 +40,11 @@ public class TicketOrderService {
         }
         return  order.getId();
     }
+    public TicketOrder findByUserIdAndIdempotencyKey(Long userId , String idempotencyKey){
+        return ticketOrderMapper.findByUserIdAndIdempotencyKey(userId , idempotencyKey);
+    }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TicketOrder findByUserIdAndIdempotencyKeyForUpdate(Long userId , String idempotencyKey){
+        return ticketOrderMapper.findByUserIdAndIdempotencyKeyForUpdate(userId , idempotencyKey);
+    }
 }
