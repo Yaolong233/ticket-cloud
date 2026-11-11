@@ -13,6 +13,8 @@ public class TicketUserQuotaService {
     TicketUserQuotaService(TicketUserQuotaMapper ticketUserQuotaMapper){
         this.ticketUserQuotaMapper = ticketUserQuotaMapper;
     }
+
+    //检查用户在这个场次还有没有购票额度，有就先占用本次需要的额度。
     @Transactional(propagation = Propagation.MANDATORY)
     public void holdQuota(Long userId, Long sessionId, int count, int maxBuyLimit){
         if(count <= 0){

@@ -1,0 +1,45 @@
+package com.example.ticketcloud.application;
+
+import com.example.ticketcloud.booking.model.TicketOrder;
+import com.example.ticketcloud.booking.service.TicketOrderService;
+import com.example.ticketcloud.common.exception.BusinessConflictException;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+public class OrderPlacementService {
+    private final OrderRequestNormalizer orderRequestNormalizer;
+    private final TicketOrderService ticketOrderService;
+    private final ManualOrderCreationService manualOrderCreationService;
+
+    public OrderPlacementService(OrderRequestNormalizer orderRequestNormalizer, TicketOrderService ticketOrderService, ManualOrderCreationService manualOrderCreationService) {
+        this.orderRequestNormalizer = orderRequestNormalizer;
+        this.ticketOrderService = ticketOrderService;
+        this.manualOrderCreationService = manualOrderCreationService;
+    }
+    //接收一次下单请求，并决定“返回旧订单，还是创建新订单”的入口方法
+    public TicketOrder placeManualOrder(Long userId , String sessionId , List<String> seatsId , String idempotencyKey){
+        Long normalizedSessionId = orderRequestNormalizer.normalizeSessionId(sessionId);
+        List<Long> normalizedSeatsIds = orderRequestNormalizer.normalizeSeatIds(seatsId);
+        String normalizedKey = orderRequestNormalizer.normalizeIdempotencyKey(idempotencyKey);
+        String requestHash = orderRequestNormalizer.createManualRequestHash(normalizedSessionId , normalizedSeatsIds);
+
+        TicketOrder existOrder = ticketOrderService.findByUserIdAndIdempotencyKey(userId , normalizedKey);
+        if(existOrder != null){
+            if (!existOrder.getRequestHash().equals(requestHash)) {
+            throw new BusinessConflictException(
+                    "同一个幂等键不能用于不同的购买内容");
+        }
+        return existOrder;
+        }
+        return manualOrderCreationService.create(
+                userId,
+                normalizedSessionId,
+                normalizedSeatsIds,
+                normalizedKey,
+                requestHash
+        );
+    }
+}
