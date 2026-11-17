@@ -4,6 +4,7 @@ import com.example.ticketcloud.booking.mapper.TicketOrderItemMapper;
 import com.example.ticketcloud.booking.mapper.TicketOrderMapper;
 import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.booking.model.TicketOrderItem;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,5 +47,13 @@ public class TicketOrderService {
     @Transactional(propagation = Propagation.MANDATORY)
     public TicketOrder findByUserIdAndIdempotencyKeyForUpdate(Long userId , String idempotencyKey){
         return ticketOrderMapper.findByUserIdAndIdempotencyKeyForUpdate(userId , idempotencyKey);
+    }
+
+    public TicketOrder findByIdAndUserId( Long id , Long userId){
+        return ticketOrderMapper.findByIdAndUserId(id , userId);
+    }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TicketOrder findByIdAndUserIdForUpdate(Long id, Long userId) {
+        return ticketOrderMapper.findByIdAndUserIdForUpdate(id, userId);
     }
 }

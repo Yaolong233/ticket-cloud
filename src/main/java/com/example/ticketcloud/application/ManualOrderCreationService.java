@@ -40,7 +40,7 @@ public class ManualOrderCreationService {
     }
 
     @Transactional
-    public TicketOrder create(Long userId, Long sessionId, List<Long> seatIds, String idempotencyKey, String requestHash){
+    public OrderPlacementResult create(Long userId, Long sessionId, List<Long> seatIds, String idempotencyKey, String requestHash){
         TicketSession session = ticketSessionService.findByIdForUpdate(sessionId);
         if(session == null)return null;
         TicketOrder existingOrder = ticketOrderService.findByUserIdAndIdempotencyKeyForUpdate(userId , idempotencyKey);
@@ -48,7 +48,8 @@ public class ManualOrderCreationService {
             if (!existingOrder.getRequestHash().equals(requestHash)) {
                 throw new BusinessConflictException("同一个幂等键不能用于不同的购买内容");
             }
-            return existingOrder;
+            // 事务内复查发现原订单，摘要一致
+            return new OrderPlacementResult(existingOrder, false);
         }else{
             if(!"PUBLISHED".equals(session.getStatus())){
                 throw new BusinessConflictException("当前场次不允许下单");
@@ -124,6 +125,7 @@ public class ManualOrderCreationService {
                     order.getExpireTime()
             );
         }
-        return order;
+        // 方法末尾：订单、明细保存和座位占用全部完成
+        return new OrderPlacementResult(order, true);
     }
 }

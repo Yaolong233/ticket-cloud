@@ -4,7 +4,7 @@ import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import org.springframework.stereotype.Service;
-
+import org.springframework.dao.DuplicateKeyException;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -20,7 +20,7 @@ public class OrderPlacementService {
         this.manualOrderCreationService = manualOrderCreationService;
     }
     //接收一次下单请求，并决定“返回旧订单，还是创建新订单”的入口方法
-    public TicketOrder placeManualOrder(Long userId , String sessionId , List<String> seatsId , String idempotencyKey){
+    public OrderPlacementResult placeManualOrder(Long userId , String sessionId , List<String> seatsId , String idempotencyKey){
         Long normalizedSessionId = orderRequestNormalizer.normalizeSessionId(sessionId);
         List<Long> normalizedSeatsIds = orderRequestNormalizer.normalizeSeatIds(seatsId);
         String normalizedKey = orderRequestNormalizer.normalizeIdempotencyKey(idempotencyKey);
@@ -32,14 +32,24 @@ public class OrderPlacementService {
             throw new BusinessConflictException(
                     "同一个幂等键不能用于不同的购买内容");
         }
-        return existOrder;
+        return new OrderPlacementResult(existOrder, false);
         }
-        return manualOrderCreationService.create(
-                userId,
-                normalizedSessionId,
-                normalizedSeatsIds,
-                normalizedKey,
-                requestHash
-        );
+        try {
+            return manualOrderCreationService.create(
+                    userId,
+                    normalizedSessionId,
+                    normalizedSeatsIds,
+                    normalizedKey,
+                    requestHash
+            );
+        } catch (DuplicateKeyException exception) {
+            TicketOrder order = ticketOrderService.findByUserIdAndIdempotencyKey(userId , normalizedKey);
+            if(order == null){
+                throw  exception;
+            }else if(!order.getRequestHash().equals(requestHash)){
+                throw new BusinessConflictException("同一个幂等键不能用于不同的购买内容");
+            }
+            return new OrderPlacementResult(order, false);
+        }
     }
 }

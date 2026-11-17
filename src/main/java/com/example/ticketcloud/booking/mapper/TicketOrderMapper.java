@@ -44,4 +44,30 @@ public interface TicketOrderMapper {
 
     """)
     TicketOrder findByUserIdAndIdempotencyKeyForUpdate(@Param("userId") Long userId , @Param("idempotencyKey") String idempotencyKey);
+
+    @Select("""
+        SELECT
+        id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
+                expire_time as expireTime, idempotency_key as idempotencyKey, request_hash as requestHash,
+                show_title as showTitle, venue_name as venueName, session_start_time as sessionStartTime ,paid_at AS paidAt,
+                closed_at AS closedAt ,created_at AS createdAt ,updated_at AS updatedAt
+
+        from ticket_order
+        where user_id = #{userId} and id = #{id}
+            """)
+    TicketOrder findByIdAndUserId(@Param("id") Long id , @Param("userId") Long userId);
+
+    @Select("""
+        SELECT
+        id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
+                expire_time as expireTime, idempotency_key as idempotencyKey, request_hash as requestHash,
+                show_title as showTitle, venue_name as venueName, session_start_time as sessionStartTime ,paid_at AS paidAt,
+                closed_at AS closedAt ,created_at AS createdAt ,updated_at AS updatedAt
+
+        from ticket_order
+        where user_id = #{userId} and id = #{id} for update
+            """)
+    TicketOrder findByIdAndUserIdForUpdate(
+            @Param("id") Long id,
+            @Param("userId") Long userId);
 }
