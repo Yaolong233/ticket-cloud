@@ -5,17 +5,21 @@ import com.example.ticketcloud.catalog.model.TicketShow;
 import org.springframework.stereotype.Service;
 
 
+/** 提供演出项目相关的业务操作。 */
 @Service
 public class TicketShowService {
     private final TicketShowMapper ticketShowMapper;
+    /** 注入TicketShowService执行业务所需的依赖。 */
     public TicketShowService(
             TicketShowMapper ticketShowMapper
     ) {
         this.ticketShowMapper = ticketShowMapper;
     }
+    /** 根据编号查询演出项目。 */
     public TicketShow findById(Long id){
         return ticketShowMapper.findById(id);
     }
+    /** 创建演出项目并返回保存结果。 */
     public TicketShow create(String title , String description , String posterUrl){
         TicketShow show = new TicketShow();
         show.setTitle(title);

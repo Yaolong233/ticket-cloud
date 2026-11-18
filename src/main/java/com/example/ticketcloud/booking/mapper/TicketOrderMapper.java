@@ -3,8 +3,12 @@ package com.example.ticketcloud.booking.mapper;
 import com.example.ticketcloud.booking.model.TicketOrder;
 import org.apache.ibatis.annotations.*;
 
+import java.time.LocalDateTime;
+
+/** 读写订单表。 */
 @Mapper
 public interface TicketOrderMapper {
+    /** 新增一条订单记录并返回受影响行数。 */
     @Insert("""
             INSERT INTO ticket_order (
                 user_id, session_id, status, seat_count, total_amount,
@@ -19,6 +23,7 @@ public interface TicketOrderMapper {
     @Options(useGeneratedKeys = true , keyProperty = "id")
     int insert(TicketOrder order);
 
+    /** 按用户和幂等键查询原订单。 */
     @Select("""
         SELECT
         id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
@@ -31,6 +36,7 @@ public interface TicketOrderMapper {
             """)
     TicketOrder findByUserIdAndIdempotencyKey(@Param("userId") Long userId , @Param("idempotencyKey") String idempotencyKey);
 
+    /** 在事务内按用户和幂等键复查并锁定原订单。 */
     @Select("""
         SELECT
         id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
@@ -45,6 +51,7 @@ public interface TicketOrderMapper {
     """)
     TicketOrder findByUserIdAndIdempotencyKeyForUpdate(@Param("userId") Long userId , @Param("idempotencyKey") String idempotencyKey);
 
+    /** 按订单编号和用户编号查询本人订单。 */
     @Select("""
         SELECT
         id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
@@ -57,6 +64,7 @@ public interface TicketOrderMapper {
             """)
     TicketOrder findByIdAndUserId(@Param("id") Long id , @Param("userId") Long userId);
 
+    /** 查询并锁定属于指定用户的订单。 */
     @Select("""
         SELECT
         id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
@@ -67,7 +75,11 @@ public interface TicketOrderMapper {
         from ticket_order
         where user_id = #{userId} and id = #{id} for update
             """)
-    TicketOrder findByIdAndUserIdForUpdate(
-            @Param("id") Long id,
-            @Param("userId") Long userId);
+    TicketOrder findByIdAndUserIdForUpdate(@Param("id") Long id, @Param("userId") Long userId);
+
+    /** 将待支付订单关闭为取消或过期并记录关闭时间。 */
+    @Update("update ticket_order  SET status = #{status} ," +
+            "        closed_at = #{closedAt} WHERE id = #{id} " +
+            "      AND status = 'PENDING_PAYMENT'")
+    int closePendingOrder(@Param("id") Long id , @Param("status") String status , @Param("closedAt") LocalDateTime closedAt);
 }

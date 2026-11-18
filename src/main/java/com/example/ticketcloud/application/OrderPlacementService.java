@@ -8,18 +8,21 @@ import org.springframework.dao.DuplicateKeyException;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/** 整理手动下单请求，识别重试并调用创建事务。 */
 @Service
 public class OrderPlacementService {
     private final OrderRequestNormalizer orderRequestNormalizer;
     private final TicketOrderService ticketOrderService;
     private final ManualOrderCreationService manualOrderCreationService;
 
+    /** 注入OrderPlacementService执行业务所需的依赖。 */
     public OrderPlacementService(OrderRequestNormalizer orderRequestNormalizer, TicketOrderService ticketOrderService, ManualOrderCreationService manualOrderCreationService) {
         this.orderRequestNormalizer = orderRequestNormalizer;
         this.ticketOrderService = ticketOrderService;
         this.manualOrderCreationService = manualOrderCreationService;
     }
     //接收一次下单请求，并决定“返回旧订单，还是创建新订单”的入口方法
+    /** 校验下单请求并返回新订单或同一次购买的原订单。 */
     public OrderPlacementResult placeManualOrder(Long userId , String sessionId , List<String> seatsId , String idempotencyKey){
         Long normalizedSessionId = orderRequestNormalizer.normalizeSessionId(sessionId);
         List<Long> normalizedSeatsIds = orderRequestNormalizer.normalizeSeatIds(seatsId);

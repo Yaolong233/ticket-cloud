@@ -8,10 +8,13 @@ import org.apache.ibatis.annotations.*;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/** 读写场次座位表。 */
 @Mapper
 public interface TicketSessionSeatMapper {
+    /** 统计指定场次的座位数量。 */
     @Select("select count(*) from ticket_session_seat where session_id = #{sessionId}")
     int countBySessionId(@Param("sessionId") Long sessionId);
+    /** 新增一条场次座位记录并返回受影响行数。 */
     @Insert("""
 INSERT INTO ticket_session_seat (
             session_id,
@@ -42,6 +45,7 @@ INSERT INTO ticket_session_seat (
     int insert(TicketSessionSeat seat);
 
 
+    /** 按场次编号查询座位列表。 */
     @Select("""
     SELECT
         id,
@@ -62,6 +66,7 @@ INSERT INTO ticket_session_seat (
     List<TicketSessionSeat> findBySessionId(
             @Param("sessionId") Long sessionId);
 
+    /** 按编号查询并锁定场次座位记录。 */
     @Select("""
     SELECT
         id,
@@ -83,6 +88,7 @@ INSERT INTO ticket_session_seat (
     """)
     TicketSessionSeat findByIdForUpdate(@Param("id") Long id);
 
+    /** 将空闲座位关联到待支付订单并记录占用期限。 */
     @Update("""
     UPDATE ticket_session_seat
     SET status = 'HELD',
@@ -96,5 +102,8 @@ INSERT INTO ticket_session_seat (
             @Param("orderId") Long orderId,
             @Param("holdUntil") LocalDateTime holdUntil);
 
+
+    @Update("update ticket_session_seat set status = 'AVAILABLE' , current_order_id = null , hold_until = null where session_id = #{sessionId} and  current_order_id = #{orderId} and status = 'HELD'")
+    int releaseHeldSeatsByOrder(@Param("sessionId") Long sessionId , @Param("orderId") Long orderId);
 
 }

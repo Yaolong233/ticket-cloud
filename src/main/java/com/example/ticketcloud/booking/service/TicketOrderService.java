@@ -9,16 +9,20 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
+/** 提供订单相关的业务操作。 */
 @Service
 public class TicketOrderService {
     private final TicketOrderMapper ticketOrderMapper;
     private  final TicketOrderItemMapper ticketOrderItemMapper;
+    /** 注入TicketOrderService执行业务所需的依赖。 */
     TicketOrderService(TicketOrderMapper ticketOrderMapper , TicketOrderItemMapper ticketOrderItemMapper){
         this.ticketOrderItemMapper = ticketOrderItemMapper;
         this.ticketOrderMapper = ticketOrderMapper;
     }
+    /** 保存订单并将生成的订单编号关联到每条座位明细。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public Long createOrder(TicketOrder order , List<TicketOrderItem> items){
         if (order == null || order.getSeatCount() == null
@@ -41,19 +45,38 @@ public class TicketOrderService {
         }
         return  order.getId();
     }
+    /** 按用户和幂等键查询原订单。 */
     public TicketOrder findByUserIdAndIdempotencyKey(Long userId , String idempotencyKey){
         return ticketOrderMapper.findByUserIdAndIdempotencyKey(userId , idempotencyKey);
     }
+    /** 在事务内按用户和幂等键复查并锁定原订单。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public TicketOrder findByUserIdAndIdempotencyKeyForUpdate(Long userId , String idempotencyKey){
         return ticketOrderMapper.findByUserIdAndIdempotencyKeyForUpdate(userId , idempotencyKey);
     }
 
+    /** 按订单编号和用户编号查询本人订单。 */
     public TicketOrder findByIdAndUserId( Long id , Long userId){
         return ticketOrderMapper.findByIdAndUserId(id , userId);
     }
+    /** 查询并锁定属于指定用户的订单。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public TicketOrder findByIdAndUserIdForUpdate(Long id, Long userId) {
         return ticketOrderMapper.findByIdAndUserIdForUpdate(id, userId);
+    }
+    /** 将待支付订单关闭为取消或过期并记录关闭时间。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void closePendingOrder(
+            Long id, String status, LocalDateTime closedAt) {
+        if(id == null || closedAt == null){
+            throw new IllegalArgumentException("参数不能为空");
+        }
+        if (!"CANCELLED".equals(status) && !"EXPIRED".equals(status)) {
+            throw new IllegalArgumentException("不支持的订单关闭状态");
+        }
+        int result = ticketOrderMapper.closePendingOrder(id, status, closedAt);
+        if(result != 1){
+            throw new IllegalStateException("关闭订单失败，更新行数异常");
+        }
     }
 }

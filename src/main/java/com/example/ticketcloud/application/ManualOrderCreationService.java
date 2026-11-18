@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+/** 在同一事务内校验购买条件、保存订单并占用座位。 */
 @Service
 public class ManualOrderCreationService {
     private final TicketSessionService ticketSessionService;
@@ -30,6 +31,7 @@ public class ManualOrderCreationService {
     private final TicketSessionSeatService ticketSessionSeatService;
     private final DatabaseTimeService databaseTimeService;
 
+    /** 注入ManualOrderCreationService执行业务所需的依赖。 */
     public ManualOrderCreationService( TicketSessionSeatService ticketSessionSeatService, TicketOrderService ticketOrderService, TicketUserQuotaService ticketUserQuotaService, TicketShowService ticketShowService, TicketSessionService ticketSessionService, DatabaseTimeService databaseTimeService) {
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.ticketOrderService = ticketOrderService;
@@ -39,6 +41,7 @@ public class ManualOrderCreationService {
         this.databaseTimeService = databaseTimeService;
     }
 
+    /** 在事务内创建手动选座订单并占用对应座位。 */
     @Transactional
     public OrderPlacementResult create(Long userId, Long sessionId, List<Long> seatIds, String idempotencyKey, String requestHash){
         TicketSession session = ticketSessionService.findByIdForUpdate(sessionId);

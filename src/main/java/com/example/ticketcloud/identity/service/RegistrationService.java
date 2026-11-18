@@ -13,15 +13,18 @@ import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
+/** 校验注册信息并保存新用户。 */
 @Service
 public class RegistrationService {
     private final AppUserMapper mapper;
     private final PasswordEncoder passwordEncoder;
 
+    /** 注入RegistrationService执行业务所需的依赖。 */
     RegistrationService(AppUserMapper mapper, PasswordEncoder passwordEncoder){
         this.mapper = mapper;
         this.passwordEncoder = passwordEncoder;
     }
+    /** 使用提交的用户名和密码注册账号。 */
     public AppUser register(String username , String password){
         String normalizedUsername = username.toLowerCase(Locale.ROOT);
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {

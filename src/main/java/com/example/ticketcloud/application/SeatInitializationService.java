@@ -11,14 +11,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/** 协调场次检查与座位布局初始化。 */
 @Service
 public class SeatInitializationService {
     private final TicketSessionService ticketSessionService;
     private final TicketSessionSeatService ticketSessionSeatService;
+    /** 注入SeatInitializationService执行业务所需的依赖。 */
     SeatInitializationService(TicketSessionSeatService ticketSessionSeatService , TicketSessionService ticketSessionService){
         this.ticketSessionService = ticketSessionService;
         this.ticketSessionSeatService = ticketSessionSeatService;
     }
+    /** 初始化指定场次的座位布局。 */
     @Transactional
     public Integer initialize(Long sessionId , List<TicketSessionSeat> seats){
         TicketSession session = ticketSessionService.findByIdForUpdate(sessionId);

@@ -11,14 +11,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
 
+/** 检查场次和座位布局并发布场次。 */
 @Service
 public class SessionPublicationService {
     private final TicketSessionSeatService ticketSessionSeatService;
     private final TicketSessionService ticketSessionService;
+    /** 注入SessionPublicationService执行业务所需的依赖。 */
     SessionPublicationService(TicketSessionService ticketSessionService , TicketSessionSeatService ticketSessionSeatService){
         this.ticketSessionService = ticketSessionService;
         this.ticketSessionSeatService = ticketSessionSeatService;
     }
+    /** 检查发布条件并发布场次。 */
     @Transactional
     public boolean publish(Long sessionId){
         TicketSession session = ticketSessionService.findByIdForUpdate(sessionId);

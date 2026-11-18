@@ -19,14 +19,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 
+/** 处理演出信息以及演出下的场次请求。 */
 @RestController
 public class TicketShowController {
     private final TicketShowService ticketShowService;
     private final TicketSessionService ticketSessionService;
+    /** 注入TicketShowController执行业务所需的依赖。 */
     TicketShowController(TicketShowService ticketShowService , TicketSessionService ticketSessionService){
         this.ticketShowService = ticketShowService;
         this.ticketSessionService = ticketSessionService;
     }
+    /** 根据编号查询演出项目。 */
     @GetMapping("/api/dev/shows/{id}")
     private ResponseEntity<TicketShowResponse> findById(@PathVariable("id") Long id){
         TicketShow show = ticketShowService.findById(id);
@@ -40,6 +43,7 @@ public class TicketShowController {
         response.setDescription(show.getDescription());
         return ResponseEntity.ok(response);
     }
+    /** 查询演出下的全部场次。 */
     @GetMapping("/api/dev/shows/{id}/sessions")
     private ResponseEntity<List<TicketSessionResponse>> findByShowId(@PathVariable("id") Long id){
         List<TicketSession> ticketSessions = ticketSessionService.findByShowId(id);
@@ -61,6 +65,7 @@ public class TicketShowController {
         }
         return ResponseEntity.ok(ticketSessionsResponses);
     }
+    /** 根据请求创建演出并返回演出信息。 */
     @PostMapping("/api/dev/shows")
     public ResponseEntity<TicketShowResponse> createShow(@Valid @RequestBody  CreateTicketShowRequest request){
         TicketShow show = ticketShowService.create(
@@ -75,6 +80,7 @@ public class TicketShowController {
         response.setPosterUrl(request.getPosterUrl());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
+    /** 在指定演出下创建场次并返回场次信息。 */
     @PostMapping("/api/dev/shows/{id}/sessions")
     public ResponseEntity<TicketSessionResponse> createSession(
             @PathVariable("id") Long showId,
@@ -114,6 +120,7 @@ public class TicketShowController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    /** 查询演出下已发布或已停售的场次。 */
     @GetMapping("/api/v1/shows/{id}/sessions")
     public ResponseEntity<List<TicketSessionResponse>> findPublicByShowId(
             @PathVariable("id") Long showId) {
@@ -147,6 +154,7 @@ public class TicketShowController {
 
         return ResponseEntity.ok(responses);
     }
+    /** 返回公开演出详情。 */
     @GetMapping("/api/v1/shows/{id}")
     public ResponseEntity<TicketShowResponse> findPublicById(@PathVariable("id") Long id){
         TicketShow show = ticketShowService.findById(id);

@@ -9,14 +9,17 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+/** 按场次存在性和公开状态查询座位。 */
 @Service
 public class SeatQueryService {
     private final TicketSessionService ticketSessionService;
     private final TicketSessionSeatService ticketSessionSeatService;
+    /** 注入SeatQueryService执行业务所需的依赖。 */
     SeatQueryService(TicketSessionService ticketSessionService , TicketSessionSeatService ticketSessionSeatService){
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.ticketSessionService = ticketSessionService;
     }
+    /** 按场次编号查询座位列表。 */
     public List<TicketSessionSeat> findBySessionId(Long sessionId){
         TicketSession session = ticketSessionService.findById(sessionId);
         if(session == null){
@@ -24,6 +27,7 @@ public class SeatQueryService {
         }
         return ticketSessionSeatService.findBySessionId(sessionId);
     }
+    /** 查询对外可见场次的座位。 */
     public List<TicketSessionSeat> findPublicSeatsBySessionId(Long sessionId){
        TicketSession session = ticketSessionService.findById(sessionId);
        if (session == null){

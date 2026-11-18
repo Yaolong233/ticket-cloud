@@ -8,14 +8,17 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+/** 提供演出场次相关的业务操作。 */
 @Service
 public class TicketSessionService {
     private final TicketSessionMapper ticketSessionMapper;
     private final TicketShowService ticketShowService;
+    /** 注入TicketSessionService执行业务所需的依赖。 */
     TicketSessionService(TicketSessionMapper ticketSessionMapper , TicketShowService ticketShowService){
         this.ticketSessionMapper = ticketSessionMapper;
         this.ticketShowService = ticketShowService;
     }
+    /** 查询演出下的全部场次。 */
     public List<TicketSession> findByShowId(Long showId){
         if (ticketShowService.findById(showId) == null) {
             return null;
@@ -23,12 +26,15 @@ public class TicketSessionService {
         return ticketSessionMapper.findByShowId(showId);
     }
 
+    /** 按编号查询并锁定演出场次记录。 */
     public TicketSession findByIdForUpdate(Long id){
         return ticketSessionMapper.findByIdForUpdate(id);
     }
+    /** 根据编号查询演出场次。 */
     public TicketSession findById(Long id){
         return ticketSessionMapper.findById(id);
     }
+    /** 创建演出场次并返回保存结果。 */
     public TicketSession create(
             Long showId,
             String venueName,
@@ -68,13 +74,16 @@ public class TicketSessionService {
         }
         return session;
     }
+    /** 将草稿场次更新为已发布。 */
     public int publishDraft(Long sessionId){
         return ticketSessionMapper.publishDraft(sessionId);
     }
+    /** 将已发布场次改为停售。 */
     public int stopSale(Long id){
         return ticketSessionMapper.stopSale(id);
     }
 
+    /** 查询演出下已发布或已停售的场次。 */
     public List<TicketSession> findPublicByShowId(Long showId){
         if (ticketShowService.findById(showId) == null) {
             return null;

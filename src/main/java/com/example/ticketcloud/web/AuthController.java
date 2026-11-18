@@ -18,14 +18,17 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+/** 处理注册、当前用户和 CSRF 令牌查询请求。 */
 @RestController
 public class AuthController {
     private final RegistrationService service;
     private final UserQueryService userQueryService;
+    /** 注入AuthController执行业务所需的依赖。 */
     AuthController(RegistrationService service , UserQueryService userQueryService){
         this.service = service;
         this.userQueryService = userQueryService;
     }
+    /** 使用提交的用户名和密码注册账号。 */
     @PostMapping("/api/v1/auth/register")
     public ResponseEntity<UserResponse> register(@Valid @RequestBody RegisterRequest request){
         AppUser user;
@@ -46,10 +49,12 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
 
     }
+    /** 返回后续写请求需要携带的 CSRF 令牌。 */
     @GetMapping("/api/v1/auth/csrf")
     public CsrfToken csrf(CsrfToken csrfToken) {
         return csrfToken;
     }
+    /** 返回当前登录用户的身份信息。 */
     @GetMapping("/api/v1/auth/me")
     public ResponseEntity<UserResponse> me(Authentication authentication){
         String username = authentication.getName();

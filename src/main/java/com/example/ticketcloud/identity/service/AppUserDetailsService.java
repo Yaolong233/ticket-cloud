@@ -10,12 +10,15 @@ import org.springframework.stereotype.Service;
 
 import java.util.Locale;
 
+/** 向 Spring Security 提供用于认证的用户信息。 */
 @Service
 public class AppUserDetailsService implements UserDetailsService {
     private final AppUserMapper mapper;
+    /** 注入AppUserDetailsService执行业务所需的依赖。 */
     AppUserDetailsService(AppUserMapper mapper){
         this.mapper = mapper;
     }
+    /** 读取账号凭据和权限供 Spring Security 登录验证。 */
     @Override
     public UserDetails loadUserByUsername(String username){
         String lowerUserName = username.toLowerCase(Locale.ROOT);

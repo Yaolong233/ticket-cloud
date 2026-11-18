@@ -7,8 +7,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
+/** 校验下单参数并将购买内容转换为可比较的摘要。 */
 @Component
 public class OrderRequestNormalizer {
+    /** 校验正整数格式并将字符串编号转换为 Long。 */
     private Long parsePositiveId(String value){
         if(value == null || !value.matches("[1-9][0-9]{0,18}")){
             throw new IllegalArgumentException("ID格式不正确");
@@ -22,6 +24,7 @@ public class OrderRequestNormalizer {
         return id;
     }
 
+    /** 转换座位编号、拒绝重复并按数字升序排列。 */
     public List<Long> normalizeSeatIds(List<String> seatIds){
         if(seatIds == null || seatIds.size() < 1 || seatIds.size() > 4){
             throw new IllegalArgumentException("请选择1到4个座位");
@@ -38,11 +41,13 @@ public class OrderRequestNormalizer {
         ids.sort(Long::compareTo);
         return ids;
     }
+    /** 将请求中的场次编号转换为正整数。 */
     public Long normalizeSessionId(String sessionId) {
         return parsePositiveId(sessionId);
     }
 
 
+    /** 校验 UUID 并转换为用户下单使用的统一幂等键。 */
     public String normalizeIdempotencyKey(String key) {
         if(key == null){
             throw new IllegalArgumentException("幂等键不能为空");
@@ -54,6 +59,7 @@ public class OrderRequestNormalizer {
     }
 
 
+    /** 根据场次和已排序的座位编号生成手动选座摘要。 */
     public String createManualRequestHash(
             Long sessionId, List<Long> seatIds) {
         StringJoiner seatJoiner = new StringJoiner(",");

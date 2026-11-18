@@ -23,12 +23,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+/** 处理场次发布、停售、座位初始化及查询请求。 */
 @RestController
 public class TicketSessionController {
     private final SeatInitializationService seatInitializationService;
     private final SeatQueryService seatQueryService;
     private final SessionPublicationService sessionPublicationService;
     private final SessionStopSaleService sessionStopSaleService;
+    /** 注入TicketSessionController执行业务所需的依赖。 */
     TicketSessionController(
             SeatInitializationService seatInitializationService,
             SeatQueryService seatQueryService,
@@ -39,6 +41,7 @@ public class TicketSessionController {
         this.sessionPublicationService = sessionPublicationService;
         this.sessionStopSaleService = sessionStopSaleService;
     }
+    /** 将座位列表转换为客户端使用的响应列表。 */
     private List<TicketSessionSeatResponse> toSeatResponses(
             List<TicketSessionSeat> seats){
         List<TicketSessionSeatResponse> responses = new ArrayList<>();
@@ -61,6 +64,7 @@ public class TicketSessionController {
         }
         return responses;
     }
+    /** 接收座位列表并初始化指定场次的布局。 */
     @PostMapping("/api/dev/sessions/{id}/seats")
     public ResponseEntity<Map<String , Integer>> initializeSeats(@PathVariable("id")Long sessionId , @Valid @RequestBody InitializeSessionSeatsRequest request){
         List<TicketSessionSeat> seats = new ArrayList<>();
@@ -100,6 +104,7 @@ public class TicketSessionController {
             }
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("seatCount", seatCount));
         }
+    /** 返回管理员查看的场次座位列表。 */
     @GetMapping("/api/dev/sessions/{id}/seats")
     public ResponseEntity<List<TicketSessionSeatResponse>> findSeatsBySessionId(
             @PathVariable("id") Long sessionId){
@@ -127,6 +132,7 @@ public class TicketSessionController {
         }
         return ResponseEntity.ok(responses);
     }
+    /** 检查发布条件并发布场次。 */
     @PostMapping("/api/v1/admin/sessions/{id}/publish")
     public ResponseEntity<Void> publish(@PathVariable("id") Long sessionId){
         try {
@@ -141,6 +147,7 @@ public class TicketSessionController {
         }
 
     }
+    /** 将已发布场次改为停售。 */
     @PostMapping("/api/v1/admin/sessions/{id}/stop-sale")
     public ResponseEntity<Void> stopSale(@PathVariable ("id") Long id){
         boolean result;
@@ -160,6 +167,7 @@ public class TicketSessionController {
         }
     }
 
+    /** 查询对外可见场次的座位。 */
     @GetMapping("/api/v1/sessions/{id}/seats")
     public ResponseEntity<List<TicketSessionSeatResponse>> findPublicSeatsBySessionId(
             @PathVariable("id") Long sessionId) {

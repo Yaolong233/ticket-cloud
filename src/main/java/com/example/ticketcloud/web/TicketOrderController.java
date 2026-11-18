@@ -18,16 +18,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.ZoneOffset;
 
+/** 处理手动下单和本人订单详情请求。 */
 @RestController
 public class TicketOrderController {
     private final OrderPlacementService orderPlacementService;
     private final UserQueryService userQueryService;
     private final TicketOrderService ticketOrderService;
+    /** 注入TicketOrderController执行业务所需的依赖。 */
     TicketOrderController(OrderPlacementService orderPlacementService , UserQueryService userQueryService , TicketOrderService ticketOrderService){
         this.orderPlacementService = orderPlacementService;
         this.userQueryService = userQueryService;
         this.ticketOrderService = ticketOrderService;
     }
+    /** 将订单转换为客户端使用的响应格式。 */
     private TicketOrderResponse toResponse(TicketOrder order) {
         TicketOrderResponse response = new TicketOrderResponse();
         response.setId(order.getId().toString());
@@ -41,6 +44,7 @@ public class TicketOrderController {
         response.setVenueName(order.getVenueName());
         return response;
     }
+    /** 校验下单请求并返回新订单或同一次购买的原订单。 */
     @PostMapping("/api/v1/orders")
     public ResponseEntity<TicketOrderResponse> placeManualOrder(
             Authentication authentication,
@@ -71,6 +75,7 @@ public class TicketOrderController {
         }
         return ResponseEntity.ok(response);
     }
+    /** 按订单编号和用户编号查询本人订单。 */
     @GetMapping("/api/v1/orders/{id}")
     public ResponseEntity<TicketOrderResponse> findByIdAndUserId(@PathVariable("id") Long id , Authentication authentication){
         AppUser user = userQueryService.findByUsername(authentication.getName());
