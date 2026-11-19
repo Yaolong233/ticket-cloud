@@ -2,6 +2,7 @@ package com.example.ticketcloud.booking.mapper;
 
 import com.example.ticketcloud.booking.model.TicketOrder;
 import org.apache.ibatis.annotations.*;
+import org.springframework.security.core.parameters.P;
 
 import java.time.LocalDateTime;
 
@@ -82,4 +83,9 @@ public interface TicketOrderMapper {
             "        closed_at = #{closedAt} WHERE id = #{id} " +
             "      AND status = 'PENDING_PAYMENT'")
     int closePendingOrder(@Param("id") Long id , @Param("status") String status , @Param("closedAt") LocalDateTime closedAt);
+
+    @Update("update ticket_order set status = 'PAID' , paid_at = #{paidAt} WHERE id = #{orderId} " +
+            "  AND status = 'PENDING_PAYMENT' " +
+            "  AND expire_time > #{paidAt} ")
+    int markPendingOrderPaid(@Param("orderId") Long orderId , @Param("paidAt") LocalDateTime paidAt);
 }

@@ -1,5 +1,6 @@
 package com.example.ticketcloud.web;
 
+import com.example.ticketcloud.application.OrderCancellationService;
 import com.example.ticketcloud.application.OrderPlacementResult;
 import com.example.ticketcloud.application.OrderPlacementService;
 import com.example.ticketcloud.booking.model.TicketOrder;
@@ -24,11 +25,13 @@ public class TicketOrderController {
     private final OrderPlacementService orderPlacementService;
     private final UserQueryService userQueryService;
     private final TicketOrderService ticketOrderService;
+    private final OrderCancellationService orderCancellationService;
     /** 注入TicketOrderController执行业务所需的依赖。 */
-    TicketOrderController(OrderPlacementService orderPlacementService , UserQueryService userQueryService , TicketOrderService ticketOrderService){
+    TicketOrderController(OrderPlacementService orderPlacementService , UserQueryService userQueryService , TicketOrderService ticketOrderService , OrderCancellationService orderCancellationService){
         this.orderPlacementService = orderPlacementService;
         this.userQueryService = userQueryService;
         this.ticketOrderService = ticketOrderService;
+        this.orderCancellationService = orderCancellationService;
     }
     /** 将订单转换为客户端使用的响应格式。 */
     private TicketOrderResponse toResponse(TicketOrder order) {
@@ -89,5 +92,24 @@ public class TicketOrderController {
         TicketOrderResponse response = toResponse(order);
 
         return ResponseEntity.ok(response);
+    }
+    @PostMapping("/api/v1/orders/{id}/cancel")
+    public ResponseEntity<TicketOrderResponse> cancelOrder(@PathVariable("id") Long id , Authentication authentication){
+        AppUser user = userQueryService.findByUsername(authentication.getName());
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        TicketOrder order ;
+        try {
+            order = orderCancellationService.cancel(id, user.getId());
+        } catch (BusinessConflictException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, exception.getMessage(), exception);
+        }
+
+        if (order == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(toResponse(order));
     }
 }

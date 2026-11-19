@@ -79,4 +79,14 @@ public class TicketOrderService {
             throw new IllegalStateException("关闭订单失败，更新行数异常");
         }
     }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void markPendingOrderPaid(Long orderId , LocalDateTime paidAt){
+        if(orderId == null || paidAt == null){
+            throw new IllegalArgumentException("参数不能为空");
+        }
+        int rows = ticketOrderMapper.markPendingOrderPaid(orderId , paidAt);
+        if(rows != 1){
+            throw new IllegalStateException("订单状态失败，更新行数异常");
+        }
+    }
 }

@@ -2,6 +2,7 @@ package com.example.ticketcloud.booking.mapper;
 
 import com.example.ticketcloud.booking.model.TicketUserQuota;
 import org.apache.ibatis.annotations.*;
+import org.springframework.security.core.parameters.P;
 
 /** 读写用户在单个场次的购票额度表。 */
 @Mapper
@@ -22,4 +23,7 @@ public interface TicketUserQuotaMapper {
 
     @Update("update ticket_user_quota set held_count = held_count - #{count} where user_id = #{userId} and session_id = #{sessionId} and held_count >= #{count}")
     int decreaseHeldCount(@Param("userId")Long userId , @Param("sessionId")Long sessionId , @Param("count") int count);
+
+    @Update("update ticket_user_quota set held_count = held_count - #{count} , paid_count = paid_count + #{count} where user_id = #{userId} and session_id = #{sessionId} and held_count >= #{count}")
+    int moveHeldQuotaToPaid(@Param("userId")Long userId , @Param("sessionId")Long sessionId , @Param("count") int count);
 }

@@ -3,6 +3,7 @@ package com.example.ticketcloud.booking.service;
 import com.example.ticketcloud.booking.mapper.TicketUserQuotaMapper;
 import com.example.ticketcloud.booking.model.TicketUserQuota;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
+import org.springframework.security.core.parameters.P;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,5 +60,17 @@ public class TicketUserQuotaService {
         if (ticketUserQuotaMapper.findByUserIdAndSessionIdForUpdate(userId, sessionId) == null) {
             throw new IllegalStateException("订单对应的用户额度记录不存在");
         }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void moveHeldQuotaToPaid(Long userId , Long sessionId , int count){
+        if(sessionId == null || userId == null || count <= 0){
+            throw new IllegalArgumentException("用户ID和场次ID不能为空，转为已支付的票数必须大于0");
+        }
+        int rows = ticketUserQuotaMapper.moveHeldQuotaToPaid(userId, sessionId, count);
+        if(rows != 1){
+            throw new IllegalStateException("待支付额度转为已支付失败，额度记录不存在或待支付数量不足");
+        }
+
     }
 }

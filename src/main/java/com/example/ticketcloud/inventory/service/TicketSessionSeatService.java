@@ -5,6 +5,7 @@ import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.inventory.mapper.TicketSessionSeatMapper;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
+import org.springframework.security.core.parameters.P;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,6 +75,16 @@ public class TicketSessionSeatService {
         int rows = ticketSessionSeatMapper.releaseHeldSeatsByOrder(sessionId, orderId);
         if(rows != expectedCount) {
             throw new IllegalStateException("释放座位数量与订单座位数量不一致");
+        }
+    }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void markHeldSeatsSoldByOrder(Long sessionId , Long orderId , int expectedCount){
+        if(sessionId == null || orderId == null || expectedCount <= 0){
+            throw new IllegalArgumentException("场次ID和订单ID不能为空，预期支付数量必须大于0");
+        }
+        int rows = ticketSessionSeatMapper.markHeldSeatsSoldByOrder(sessionId, orderId);
+        if(rows != expectedCount) {
+            throw new IllegalStateException("支付座位数量与订单座位数量不一致");
         }
     }
 }

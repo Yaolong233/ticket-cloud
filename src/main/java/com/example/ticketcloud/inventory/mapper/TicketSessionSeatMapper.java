@@ -4,6 +4,7 @@ import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import org.apache.ibatis.annotations.*;
+import org.springframework.security.core.parameters.P;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -106,4 +107,7 @@ INSERT INTO ticket_session_seat (
     @Update("update ticket_session_seat set status = 'AVAILABLE' , current_order_id = null , hold_until = null where session_id = #{sessionId} and  current_order_id = #{orderId} and status = 'HELD'")
     int releaseHeldSeatsByOrder(@Param("sessionId") Long sessionId , @Param("orderId") Long orderId);
 
+
+    @Update("update  ticket_session_seat set status = 'SOLD' , hold_until = null where session_id = #{sessionId} and current_order_id = #{orderId} and status = 'HELD'")
+    int markHeldSeatsSoldByOrder(@Param("sessionId") Long sessionId , @Param("orderId") Long orderId);
 }
