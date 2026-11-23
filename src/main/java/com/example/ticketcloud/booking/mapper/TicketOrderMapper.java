@@ -5,6 +5,7 @@ import org.apache.ibatis.annotations.*;
 import org.springframework.security.core.parameters.P;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /** 读写订单表。 */
 @Mapper
@@ -88,4 +89,31 @@ public interface TicketOrderMapper {
             "  AND status = 'PENDING_PAYMENT' " +
             "  AND expire_time > #{paidAt} ")
     int markPendingOrderPaid(@Param("orderId") Long orderId , @Param("paidAt") LocalDateTime paidAt);
+
+    @Select("""
+                select id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
+                expire_time as expireTime, idempotency_key as idempotencyKey, request_hash as requestHash,
+                show_title as showTitle, venue_name as venueName, session_start_time as sessionStartTime ,paid_at AS paidAt,
+                closed_at AS closedAt ,created_at AS createdAt ,updated_at AS updatedAt from ticket_order where id = #{id}
+
+            """)
+    TicketOrder findById(@Param("id") Long id);
+
+    @Select("""
+                select id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
+                expire_time as expireTime, idempotency_key as idempotencyKey, request_hash as requestHash,
+                show_title as showTitle, venue_name as venueName, session_start_time as sessionStartTime ,paid_at AS paidAt,
+                closed_at AS closedAt ,created_at AS createdAt ,updated_at AS updatedAt from ticket_order where id = #{id}
+                for update
+            """)
+    TicketOrder findByIdForUpdate(@Param("id") Long id);
+
+    @Select("""
+            select id
+            from ticket_order
+            where status = 'PENDING_PAYMENT' AND expire_time <= #{now}
+            order by expire_time asc , id asc
+            limit #{limit}
+            """)
+    List<Long> findExpiredPendingOrderIds(@Param("now") LocalDateTime now , @Param("limit") int limit);
 }

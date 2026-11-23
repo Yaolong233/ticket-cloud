@@ -5,6 +5,7 @@ import com.example.ticketcloud.booking.mapper.TicketOrderMapper;
 import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.booking.model.TicketOrderItem;
 import org.apache.ibatis.annotations.Param;
+import org.springframework.security.core.parameters.P;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -89,4 +90,16 @@ public class TicketOrderService {
             throw new IllegalStateException("订单状态失败，更新行数异常");
         }
     }
+    public TicketOrder findById(Long id){
+        return ticketOrderMapper.findById(id);
+    }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TicketOrder findByIdForUpdate(Long id){
+        return ticketOrderMapper.findByIdForUpdate(id);
+    }
+
+    public List<Long> findExpiredPendingOrderIds(LocalDateTime now , int limit){
+        return ticketOrderMapper.findExpiredPendingOrderIds(now, limit);
+    }
+
 }
