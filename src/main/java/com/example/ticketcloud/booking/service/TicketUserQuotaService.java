@@ -24,16 +24,11 @@ public class TicketUserQuotaService {
         if(count <= 0){
             throw new IllegalArgumentException("数量不能小于1");
         }
+        int res = ticketUserQuotaMapper.ensureUserQuotaExist(userId, sessionId);
+
         TicketUserQuota userQuota = ticketUserQuotaMapper.findByUserIdAndSessionIdForUpdate(userId , sessionId);
         if (userQuota == null) {
-            int rows = ticketUserQuotaMapper.insert(userId, sessionId);
-            if (rows != 1) {
-                throw new IllegalStateException("初始化用户额度失败");
-            }
-            userQuota = ticketUserQuotaMapper.findByUserIdAndSessionIdForUpdate(userId, sessionId);
-            if (userQuota == null) {
                 throw new IllegalStateException("用户额度记录不存在");
-            }
         }
         long total = (long) userQuota.getHeldCount() + userQuota.getPaidCount() + count;
         if(total > maxBuyLimit){

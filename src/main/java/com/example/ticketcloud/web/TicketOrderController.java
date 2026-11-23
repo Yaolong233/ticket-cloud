@@ -1,8 +1,6 @@
 package com.example.ticketcloud.web;
 
-import com.example.ticketcloud.application.OrderCancellationService;
-import com.example.ticketcloud.application.OrderPlacementResult;
-import com.example.ticketcloud.application.OrderPlacementService;
+import com.example.ticketcloud.application.*;
 import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
@@ -26,13 +24,18 @@ public class TicketOrderController {
     private final UserQueryService userQueryService;
     private final TicketOrderService ticketOrderService;
     private final OrderCancellationService orderCancellationService;
-    /** 注入TicketOrderController执行业务所需的依赖。 */
-    TicketOrderController(OrderPlacementService orderPlacementService , UserQueryService userQueryService , TicketOrderService ticketOrderService , OrderCancellationService orderCancellationService){
+    private final OrderClosingService orderClosingService;
+    private final OrderPaymentService orderPaymentService;
+
+    public TicketOrderController(OrderPlacementService orderPlacementService, UserQueryService userQueryService, TicketOrderService ticketOrderService, OrderCancellationService orderCancellationService, OrderClosingService orderClosingService, OrderPaymentService orderPaymentService) {
         this.orderPlacementService = orderPlacementService;
         this.userQueryService = userQueryService;
         this.ticketOrderService = ticketOrderService;
         this.orderCancellationService = orderCancellationService;
+        this.orderClosingService = orderClosingService;
+        this.orderPaymentService = orderPaymentService;
     }
+
     /** 将订单转换为客户端使用的响应格式。 */
     private TicketOrderResponse toResponse(TicketOrder order) {
         TicketOrderResponse response = new TicketOrderResponse();
@@ -112,4 +115,26 @@ public class TicketOrderController {
         }
         return ResponseEntity.ok(toResponse(order));
     }
+    @PostMapping("/api/v1/orders/{id}/mock-payment")
+    public ResponseEntity<TicketOrderResponse> payOrder(@PathVariable("id") Long id , Authentication authentication){
+        AppUser user = userQueryService.findByUsername(authentication.getName());
+        if(user == null){
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        OrderPaymentResult result;
+        try{
+            result =  orderPaymentService.pay(id , user.getId());
+            if(result == null){
+                return ResponseEntity.notFound().build();
+            }
+        }catch (BusinessConflictException exception){
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, exception.getMessage(), exception);
+        }
+        if (result.expired()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "订单已过期");
+        }
+        return ResponseEntity.ok(toResponse(result.order()));
+    }
+
 }

@@ -20,14 +20,16 @@ public class OrderCancellationService {
     private final TicketUserQuotaService ticketUserQuotaService;
     private final TicketSessionSeatService ticketSessionSeatService;
     private final DatabaseTimeService databaseTimeService;
+    private final OrderClosingService orderClosingService;
 
     /** 注入取消订单所需的业务服务和数据库时钟。 */
-    OrderCancellationService(TicketOrderService ticketOrderService , DatabaseTimeService databaseTimeService , TicketUserQuotaService ticketUserQuotaService , TicketSessionSeatService ticketSessionSeatService, TicketSessionService ticketSessionService){
+    OrderCancellationService(TicketOrderService ticketOrderService , DatabaseTimeService databaseTimeService , TicketUserQuotaService ticketUserQuotaService , TicketSessionSeatService ticketSessionSeatService, TicketSessionService ticketSessionService , OrderClosingService orderClosingService){
         this.databaseTimeService = databaseTimeService;
         this.ticketOrderService = ticketOrderService;
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.ticketSessionService = ticketSessionService;
         this.ticketUserQuotaService = ticketUserQuotaService;
+        this.orderClosingService = orderClosingService;
     }
     /** 关闭本人的待支付订单，并在同一事务中释放座位和归还额度。 */
     @Transactional
@@ -37,7 +39,7 @@ public class OrderCancellationService {
             return null;
         }
         Long sessionId = order.getSessionId();
-        ticketSessionService.findByIdForUpdate(sessionId);
+        //ticketSessionService.findByIdForUpdate(sessionId);
         ticketUserQuotaService.lockQuota(userId, sessionId);
         order = ticketOrderService.findByIdAndUserIdForUpdate(orderId, userId);
         if (order == null) {
@@ -51,20 +53,9 @@ public class OrderCancellationService {
         }
         LocalDateTime now = databaseTimeService.currentUtcTime();
         String status = now.isBefore(order.getExpireTime()) ? "CANCELLED" : "EXPIRED";
-        int seatCount = order.getSeatCount();
 
-        // 关闭待支付订单，并记录关闭时间。
-        ticketOrderService.closePendingOrder(orderId, status, now);
+        orderClosingService.closePendingOrderInTransaction(order, status, now);
 
-        // 释放这笔订单占用的座位。
-        ticketSessionSeatService.releaseHeldSeatsByOrder(sessionId, orderId, seatCount);
-
-        // 归还用户在该场次占用的购票额度。
-        ticketUserQuotaService.releaseQuota(userId, sessionId, seatCount);
-
-        // 同步内存中订单的状态和关闭时间，再返回给调用方。
-        order.setStatus(status);
-        order.setClosedAt(now);
         return order;
     }
 }

@@ -26,4 +26,11 @@ public interface TicketUserQuotaMapper {
 
     @Update("update ticket_user_quota set held_count = held_count - #{count} , paid_count = paid_count + #{count} where user_id = #{userId} and session_id = #{sessionId} and held_count >= #{count}")
     int moveHeldQuotaToPaid(@Param("userId")Long userId , @Param("sessionId")Long sessionId , @Param("count") int count);
+
+    @Insert("""
+        INSERT INTO ticket_user_quota (user_id, session_id, held_count, paid_count)
+        VALUES (#{userId}, #{sessionId}, 0, 0)
+        ON DUPLICATE KEY UPDATE held_count = held_count
+    """)
+    int ensureUserQuotaExist(@Param("userId")Long userId , @Param("sessionId")Long sessionId);
 }

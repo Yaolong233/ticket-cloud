@@ -1,0 +1,35 @@
+package com.example.ticketcloud.application;
+
+import com.example.ticketcloud.booking.model.TicketOrder;
+import com.example.ticketcloud.booking.model.TicketUserQuota;
+import com.example.ticketcloud.booking.service.TicketOrderService;
+import com.example.ticketcloud.booking.service.TicketUserQuotaService;
+import com.example.ticketcloud.inventory.model.TicketSessionSeat;
+import com.example.ticketcloud.inventory.service.TicketSessionSeatService;
+import org.jspecify.annotations.NonNull;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+
+@Service
+public class OrderClosingService {
+    private final TicketOrderService ticketOrderService;
+    private final TicketSessionSeatService ticketSessionSeatService;
+    private final TicketUserQuotaService ticketUserQuotaService;
+
+    OrderClosingService(TicketOrderService ticketOrderService , TicketSessionSeatService ticketSessionSeatService ,  TicketUserQuotaService ticketUserQuotaService){
+        this.ticketOrderService = ticketOrderService;
+        this.ticketSessionSeatService = ticketSessionSeatService;
+        this.ticketUserQuotaService = ticketUserQuotaService;
+    }
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void closePendingOrderInTransaction(@NonNull TicketOrder order, String targetStatus, LocalDateTime closedAt){
+        ticketOrderService.closePendingOrder(order.getId() , targetStatus , closedAt);
+        ticketSessionSeatService.releaseHeldSeatsByOrder(order.getSessionId(), order.getId(), order.getSeatCount());
+        ticketUserQuotaService.releaseQuota(order.getUserId(),  order.getSessionId() , order.getSeatCount());
+        order.setStatus(targetStatus);
+        order.setClosedAt(closedAt);
+    }
+}
