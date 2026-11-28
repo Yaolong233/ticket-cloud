@@ -1,17 +1,23 @@
 package com.example.ticketcloud.identity.config;
 
+import com.example.ticketcloud.common.exception.ErrorCode;
+import com.example.ticketcloud.web.ApiExceptionHandler;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CsrfException;
 
-/** 配置接口访问权限、会话登录及退出行为。 */
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/** 配置接口访问权限、会话登录、退出及统一 JSON 安全错误响应。 */
 @Configuration
 public class SecurityConfig {
 
-    /** 配置请求授权、登录退出和认证失败响应。 */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(auth -> auth
@@ -21,6 +27,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/sessions/*/seats").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/shows/*/sessions").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/shows/*").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/shows").permitAll()
                 .anyRequest().authenticated()
         );
         http.logout(logout -> logout
@@ -33,15 +40,36 @@ public class SecurityConfig {
                 .successHandler((request, response, authentication) ->
                         response.setStatus(HttpServletResponse.SC_OK))
                 .failureHandler((request, response, exception) ->
-                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED))
+                        writeErrorResponse(response, ErrorCode.BAD_CREDENTIALS, "用户名或密码错误"))
                 .permitAll()
         );
 
         http.exceptionHandling(errors -> errors
                 .authenticationEntryPoint((request, response, exception) ->
-                        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED))
+                        writeErrorResponse(response, ErrorCode.AUTH_REQUIRED, "请先登录"))
+                .accessDeniedHandler((request, response, accessDeniedException) -> {
+                    if (accessDeniedException instanceof CsrfException) {
+                        writeErrorResponse(response, ErrorCode.CSRF_INVALID, "CSRF 令牌缺失或无效");
+                    } else {
+                        writeErrorResponse(response, ErrorCode.ADMIN_REQUIRED, "需要管理员权限");
+                    }
+                })
         );
 
         return http.build();
+    }
+
+    private void writeErrorResponse(HttpServletResponse response, ErrorCode errorCode, String message) throws IOException {
+        String requestId = ApiExceptionHandler.generateRequestId();
+        response.setStatus(errorCode.getStatus().value());
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        String json = String.format(
+                "{\"error\":{\"code\":\"%s\",\"message\":\"%s\"},\"requestId\":\"%s\"}",
+                errorCode.getCode(),
+                message,
+                requestId
+        );
+        response.getWriter().write(json);
     }
 }

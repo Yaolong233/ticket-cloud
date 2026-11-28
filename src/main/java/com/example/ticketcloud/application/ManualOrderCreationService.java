@@ -9,6 +9,7 @@ import com.example.ticketcloud.catalog.model.TicketShow;
 import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.catalog.service.TicketShowService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
+import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.service.DatabaseTimeService;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import com.example.ticketcloud.inventory.service.TicketSessionSeatService;
@@ -32,7 +33,13 @@ public class ManualOrderCreationService {
     private final DatabaseTimeService databaseTimeService;
 
     /** 注入ManualOrderCreationService执行业务所需的依赖。 */
-    public ManualOrderCreationService( TicketSessionSeatService ticketSessionSeatService, TicketOrderService ticketOrderService, TicketUserQuotaService ticketUserQuotaService, TicketShowService ticketShowService, TicketSessionService ticketSessionService, DatabaseTimeService databaseTimeService) {
+    public ManualOrderCreationService(
+            TicketSessionSeatService ticketSessionSeatService,
+            TicketOrderService ticketOrderService,
+            TicketUserQuotaService ticketUserQuotaService,
+            TicketShowService ticketShowService,
+            TicketSessionService ticketSessionService,
+            DatabaseTimeService databaseTimeService) {
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.ticketOrderService = ticketOrderService;
         this.ticketUserQuotaService = ticketUserQuotaService;
@@ -43,19 +50,21 @@ public class ManualOrderCreationService {
 
     /** 在事务内创建手动选座订单并占用对应座位。 */
     @Transactional
-    public OrderPlacementResult create(Long userId, Long sessionId, List<Long> seatIds, String idempotencyKey, String requestHash){
+    public OrderPlacementResult create(
+            Long userId, Long sessionId, List<Long> seatIds, String idempotencyKey, String requestHash) {
         TicketSession session = ticketSessionService.findByIdForUpdate(sessionId);
-        if(session == null)return null;
-        TicketOrder existingOrder = ticketOrderService.findByUserIdAndIdempotencyKeyForUpdate(userId , idempotencyKey);
-        if(existingOrder != null) {
+        if (session == null) {
+            return null;
+        }
+        TicketOrder existingOrder = ticketOrderService.findByUserIdAndIdempotencyKeyForUpdate(userId, idempotencyKey);
+        if (existingOrder != null) {
             if (!existingOrder.getRequestHash().equals(requestHash)) {
-                throw new BusinessConflictException("同一个幂等键不能用于不同的购买内容");
+                throw new BusinessConflictException("同一个幂等键不能用于不同的购买内容", ErrorCode.IDEMPOTENCY_CONFLICT);
             }
-            // 事务内复查发现原订单，摘要一致
             return new OrderPlacementResult(existingOrder, false);
-        }else{
-            if(!"PUBLISHED".equals(session.getStatus())){
-                throw new BusinessConflictException("当前场次不允许下单");
+        } else {
+            if (!"PUBLISHED".equals(session.getStatus())) {
+                throw new BusinessConflictException("当前场次不允许下单", ErrorCode.SALE_UNAVAILABLE);
             }
         }
         ticketUserQuotaService.holdQuota(
@@ -65,24 +74,23 @@ public class ManualOrderCreationService {
                 session.getMaxBuyLimit()
         );
         List<TicketSessionSeat> seats = new ArrayList<>();
-        for (Long seatid : seatIds){
-            TicketSessionSeat seat = ticketSessionSeatService.findByIdForUpdate(seatid);
-            if(seat == null){
+        for (Long seatId : seatIds) {
+            TicketSessionSeat seat = ticketSessionSeatService.findByIdForUpdate(seatId);
+            if (seat == null) {
                 throw new IllegalArgumentException("座位不存在");
             }
-            if(!Objects.equals(seat.getSessionId(), sessionId)){
+            if (!Objects.equals(seat.getSessionId(), sessionId)) {
                 throw new IllegalArgumentException("所选座位不属于当前场次");
             }
-            // 常量放前面，避免状态为空时出现空指针
             if (!"AVAILABLE".equals(seat.getStatus())) {
-                throw new BusinessConflictException("所选座位已不可购买");
+                throw new BusinessConflictException("所选座位已不可购买", ErrorCode.SEAT_UNAVAILABLE);
             }
             seats.add(seat);
         }
         LocalDateTime now = databaseTimeService.currentUtcTime();
         if (now.isBefore(session.getSaleStartTime())
                 || !now.isBefore(session.getSaleEndTime())) {
-            throw new BusinessConflictException("当前不在售票时间内");
+            throw new BusinessConflictException("当前不在售票时间内", ErrorCode.SALE_UNAVAILABLE);
         }
         LocalDateTime expireTime = now.plusMinutes(15);
 
@@ -113,7 +121,7 @@ public class ManualOrderCreationService {
         order.setSessionStartTime(session.getStartTime());
 
         List<TicketOrderItem> items = new ArrayList<>();
-        for (TicketSessionSeat seat : seats){
+        for (TicketSessionSeat seat : seats) {
             TicketOrderItem item = new TicketOrderItem();
             item.setSessionSeatId(seat.getId());
             item.setSeatLabel(seat.getSeatLabel());
@@ -128,7 +136,6 @@ public class ManualOrderCreationService {
                     order.getExpireTime()
             );
         }
-        // 方法末尾：订单、明细保存和座位占用全部完成
         return new OrderPlacementResult(order, true);
     }
 }
