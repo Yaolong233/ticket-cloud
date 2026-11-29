@@ -34,4 +34,12 @@ public interface TicketShowMapper {
     WHERE EXISTS (select 1 from ticket_session s where s.show_id = ticket_show.id and s.status in ('PUBLISHED' , 'STOPPED')) ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
     """)
     List<TicketShow> findPublicShows(@Param("offset") int offset , @Param("limit") int limit);
+
+    @Update("""
+    
+    UPDATE ticket_show SET title = #{title}, description = #{description}, poster_url = #{posterUrl} WHERE id = #{id}
+    
+    """)
+    int update(TicketShow show);
+
 }
