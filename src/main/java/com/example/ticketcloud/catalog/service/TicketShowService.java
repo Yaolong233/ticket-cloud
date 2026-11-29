@@ -4,6 +4,8 @@ import com.example.ticketcloud.catalog.mapper.TicketShowMapper;
 import com.example.ticketcloud.catalog.model.TicketShow;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 
 /** 提供演出项目相关的业务操作。 */
 @Service
@@ -32,5 +34,15 @@ public class TicketShowService {
         }
 
         return show;
+    }
+    public TicketShow findPublicById(long id){
+        return ticketShowMapper.findPublicById(id);
+    }
+    public long countPublicShows(){
+        return ticketShowMapper.countPublicShows();
+    }
+
+    public List<TicketShow> findPublicShows(int offset , int limit){
+        return ticketShowMapper.findPublicShows(offset, limit);
     }
 }
