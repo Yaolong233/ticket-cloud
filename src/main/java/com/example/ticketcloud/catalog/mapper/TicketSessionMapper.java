@@ -60,4 +60,16 @@ public interface TicketSessionMapper {
             ", sale_end_time as saleEndTime , status , max_buy_limit as maxBuyLimit , created_at as createdAt , updated_at as updatedAt " +
             " from ticket_session where show_id = #{showId} AND status IN ('PUBLISHED', 'STOPPED') ORDER BY start_time ASC, id ASC")
     List<TicketSession> findPublicByShowId(@Param("showId") Long showId);
+
+
+    @Update("""
+        UPDATE ticket_session
+        SET venue_name = #{venueName},
+            start_time = #{startTime},
+            sale_start_time = #{saleStartTime},
+            sale_end_time = #{saleEndTime},
+            max_buy_limit = #{maxBuyLimit}
+        WHERE id = #{id} AND status = 'DRAFT'
+    """)
+    int updateDraft(TicketSession session);
 }

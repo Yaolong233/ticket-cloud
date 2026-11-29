@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 
 /** 提供场次座位相关的业务操作。 */
 @Service
@@ -28,6 +29,7 @@ public class TicketSessionSeatService {
         }
         int i = 0;
         for (TicketSessionSeat seat : seats) {
+            seat.setZoneCode(seat.getZoneCode().trim().toUpperCase(Locale.ROOT));
             seat.setSessionId(sessionId);
             seat.setSeatOffset(i);
             seat.setStatus("AVAILABLE");

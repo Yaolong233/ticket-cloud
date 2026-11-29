@@ -4,17 +4,18 @@ import com.example.ticketcloud.application.SeatInitializationService;
 import com.example.ticketcloud.application.SeatQueryService;
 import com.example.ticketcloud.application.SessionPublicationService;
 import com.example.ticketcloud.application.SessionStopSaleService;
+import com.example.ticketcloud.catalog.model.TicketSession;
+import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.exception.ResourceNotFoundException;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
-import com.example.ticketcloud.web.dto.CreateSessionSeatRequest;
-import com.example.ticketcloud.web.dto.InitializeSessionSeatsRequest;
-import com.example.ticketcloud.web.dto.TicketSessionSeatResponse;
+import com.example.ticketcloud.web.dto.*;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,23 +27,39 @@ public class TicketSessionController {
     private final SeatQueryService seatQueryService;
     private final SessionPublicationService sessionPublicationService;
     private final SessionStopSaleService sessionStopSaleService;
-
+    private final TicketSessionService ticketSessionService;
     /** 注入TicketSessionController执行业务所需的依赖。 */
     TicketSessionController(
             SeatInitializationService seatInitializationService,
             SeatQueryService seatQueryService,
             SessionPublicationService sessionPublicationService,
-            SessionStopSaleService sessionStopSaleService) {
+            SessionStopSaleService sessionStopSaleService,
+            TicketSessionService ticketSessionService
+        ) {
         this.seatInitializationService = seatInitializationService;
         this.seatQueryService = seatQueryService;
         this.sessionPublicationService = sessionPublicationService;
         this.sessionStopSaleService = sessionStopSaleService;
+        this.ticketSessionService = ticketSessionService;
     }
 
     private void requirePositiveId(Long id) {
         if (id == null || id <= 0) {
             throw new IllegalArgumentException("ID 必须为正整数");
         }
+    }
+
+    private TicketSessionResponse toSessionResponse(TicketSession session) {
+        TicketSessionResponse response = new TicketSessionResponse();
+        response.setId(session.getId().toString());
+        response.setShowId(session.getShowId().toString());
+        response.setVenueName(session.getVenueName());
+        response.setStartTime(session.getStartTime().toInstant(ZoneOffset.UTC));
+        response.setSaleStartTime(session.getSaleStartTime().toInstant(ZoneOffset.UTC));
+        response.setSaleEndTime(session.getSaleEndTime().toInstant(ZoneOffset.UTC));
+        response.setStatus(session.getStatus());
+        response.setMaxBuyLimit(session.getMaxBuyLimit());
+        return response;
     }
 
     /** 将座位列表转换为客户端使用的响应列表。 */
@@ -67,7 +84,7 @@ public class TicketSessionController {
     }
 
     /** 接收座位列表并初始化指定场次的布局。 */
-    @PostMapping("/api/dev/sessions/{id}/seats")
+    @PostMapping({"/api/dev/sessions/{id}/seats", "/api/v1/admin/sessions/{id}/seats"})
     public ResponseEntity<Map<String, Integer>> initializeSeats(
             @PathVariable("id") Long sessionId,
             @Valid @RequestBody InitializeSessionSeatsRequest request) {
@@ -135,5 +152,17 @@ public class TicketSessionController {
             throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
         }
         return ResponseEntity.ok(toSeatResponses(seats));
+    }
+
+    @PatchMapping("/api/v1/admin/sessions/{id}")
+    public ResponseEntity<TicketSessionResponse> updateDraftSession(
+            @PathVariable("id") Long sessionId,
+            @RequestBody UpdateTicketSessionRequest request){
+        requirePositiveId(sessionId);
+        TicketSession session = ticketSessionService.updateDraft(sessionId , request);
+        if(session == null){
+            throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
+        }
+        return ResponseEntity.ok(toSessionResponse(session));
     }
 }
