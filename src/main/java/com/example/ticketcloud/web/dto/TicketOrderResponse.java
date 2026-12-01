@@ -13,7 +13,8 @@ public class TicketOrderResponse {
     private String showTitle;
     private String venueName;
     private Instant sessionStartTime;
-
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String userId;
     /** 读取编号。 */
     public String getId() {
         return id;
@@ -102,5 +103,13 @@ public class TicketOrderResponse {
     /** 设置下单时记录的开演时间。 */
     public void setSessionStartTime(Instant sessionStartTime) {
         this.sessionStartTime = sessionStartTime;
+    }
+
+    public String getUserId() {
+        return userId;
+    }
+
+    public void setUserId(String userId) {
+        this.userId = userId;
     }
 }

@@ -101,5 +101,16 @@ public class TicketOrderService {
     public List<Long> findExpiredPendingOrderIds(LocalDateTime now , int limit){
         return ticketOrderMapper.findExpiredPendingOrderIds(now, limit);
     }
-
+    public Long counterByUserId(Long userId){
+        return ticketOrderMapper.counterByUserId(userId);
+    }
+    public List<TicketOrder> findPageByUserId(Long userId , int offset , int limit){
+        return ticketOrderMapper.findPageByUserId(userId, offset, limit);
+    }
+    public long countForAdmin(Long sessionId , String status){
+        return ticketOrderMapper.countForAdmin(sessionId, status);
+    }
+    public List<TicketOrder> findPageForAdmin(Long sessionId , String status , int offset , int limit){
+        return ticketOrderMapper.findPageForAdmin(sessionId, status, offset, limit);
+    }
 }

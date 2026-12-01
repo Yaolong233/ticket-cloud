@@ -116,4 +116,73 @@ public interface TicketOrderMapper {
             limit #{limit}
             """)
     List<Long> findExpiredPendingOrderIds(@Param("now") LocalDateTime now , @Param("limit") int limit);
+
+    @Select("""
+    select count(*) from ticket_order where user_id = #{userId}
+    """)
+    Long counterByUserId(@Param("userId")Long id);
+
+    @Select("""
+        select id ,user_id as userId, session_id as sessionId, status, seat_count as seatCount, total_amount as totalAmount,
+        expire_time as expireTime, idempotency_key as idempotencyKey, request_hash as requestHash,
+        show_title as showTitle, venue_name as venueName, session_start_time as sessionStartTime ,paid_at AS paidAt,
+        closed_at AS closedAt ,created_at AS createdAt ,updated_at AS updatedAt from ticket_order WHERE user_id = #{userId} ORDER BY created_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    """)
+    List<TicketOrder> findPageByUserId(@Param("userId") Long userId, @Param("offset") int offset, @Param("limit") int limit);
+
+    /** 统计符合管理端筛选条件的订单总数。 */
+    @Select("""
+            <script>
+            SELECT COUNT(*)
+            FROM ticket_order
+            <where>
+                <if test="sessionId != null">
+                    AND session_id = #{sessionId}
+                </if>
+                <if test="status != null">
+                    AND status = #{status}
+                </if>
+            </where>
+            </script>
+            """)
+    long countForAdmin(@Param("sessionId") Long sessionId, @Param("status") String status);
+
+    /** 按场次和状态动态筛选管理端订单分页列表。 */
+    @Select("""
+            <script>
+            SELECT
+                id,
+                user_id AS userId,
+                session_id AS sessionId,
+                status,
+                seat_count AS seatCount,
+                total_amount AS totalAmount,
+                expire_time AS expireTime,
+                idempotency_key AS idempotencyKey,
+                request_hash AS requestHash,
+                show_title AS showTitle,
+                venue_name AS venueName,
+                session_start_time AS sessionStartTime,
+                paid_at AS paidAt,
+                closed_at AS closedAt,
+                created_at AS createdAt,
+                updated_at AS updatedAt
+            FROM ticket_order
+            <where>
+                <if test="sessionId != null">
+                    AND session_id = #{sessionId}
+                </if>
+                <if test="status != null">
+                    AND status = #{status}
+                </if>
+            </where>
+            ORDER BY created_at DESC, id DESC
+            LIMIT #{limit} OFFSET #{offset}
+            </script>
+            """)
+    List<TicketOrder> findPageForAdmin(
+            @Param("sessionId") Long sessionId,
+            @Param("status") String status,
+            @Param("offset") int offset,
+            @Param("limit") int limit);
 }

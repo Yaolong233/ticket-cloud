@@ -13,6 +13,7 @@ import com.example.ticketcloud.common.exception.ResourceNotFoundException;
 import com.example.ticketcloud.identity.model.AppUser;
 import com.example.ticketcloud.identity.service.UserQueryService;
 import com.example.ticketcloud.web.dto.CreateOrderRequest;
+import com.example.ticketcloud.web.dto.PageResponse;
 import com.example.ticketcloud.web.dto.TicketOrderResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 /** 处理手动下单、支付、取消和本人订单详情请求。 */
 @RestController
@@ -133,5 +137,55 @@ public class TicketOrderController {
             throw new BusinessConflictException("订单已过期", ErrorCode.ORDER_EXPIRED);
         }
         return ResponseEntity.ok(toResponse(result.order()));
+    }
+
+    @GetMapping("/api/v1/orders")
+    public ResponseEntity<PageResponse<TicketOrderResponse>> listMyOrders(@RequestParam(name = "page", defaultValue = "1") int page,
+                                                                          @RequestParam(name = "size", defaultValue = "20") int size,
+                                                                          Authentication authentication){
+        if(page < 1 || size < 1 || size > 100){
+            throw new IllegalArgumentException("分页参数不合法");
+        }
+        AppUser user = requireUser(authentication);
+        int offset = (page - 1) * size;
+        Long total = ticketOrderService.counterByUserId(user.getId());
+        List<TicketOrder> orders =  ticketOrderService.findPageByUserId(user.getId() , offset , size);
+        List<TicketOrderResponse> responses = new ArrayList<>();
+        for(TicketOrder order : orders){
+            TicketOrderResponse response = toResponse(order);
+            responses.add(response);
+        }
+        return ResponseEntity.ok(new PageResponse<>(responses , page , size , total));
+    }
+
+    @GetMapping("/api/v1/admin/orders")
+    public ResponseEntity<PageResponse<TicketOrderResponse>> listAdminOrders(@RequestParam(name = "page", defaultValue = "1") int page,
+                                                                             @RequestParam(name = "size", defaultValue = "20") int size,
+                                                                             @RequestParam(name = "sessionId", required = false) Long sessionId,
+                                                                             @RequestParam(name = "status", required = false) String status){
+        if(page < 1 || size < 1 || size > 100){
+            throw new IllegalArgumentException("分页参数不合法");
+        }
+        if(sessionId != null){
+            requirePositiveId(sessionId);
+        }
+        if (status != null && !Set.of("PENDING_PAYMENT", "PAID", "CANCELLED", "EXPIRED").contains(status)){
+            throw new IllegalArgumentException("无效的订单状态");
+        }
+        // 第 ③ 步：计算偏移量，查总条数和当前页的数据
+        int offset = (page - 1) * size;
+        long total = ticketOrderService.countForAdmin(sessionId, status);
+        List<TicketOrder> orders = ticketOrderService.findPageForAdmin(sessionId, status, offset, size);
+
+// 第 ④ 步：逐条把数据库实体 TicketOrder 转成前端需要的 TicketOrderResponse
+        List<TicketOrderResponse> responses = new ArrayList<>();
+        for (TicketOrder order : orders) {
+            TicketOrderResponse resp = toResponse(order);        // 先复用现成方法，把 id、状态、金额等通用字段都填好
+            resp.setUserId(order.getUserId().toString());        // 管理端接口额外多填一个 userId（Long 转 String）
+            responses.add(resp);                                 // 放进结果列表
+        }
+
+// 用 PageResponse 包装好（items, page, size, total），返回 200 OK
+        return ResponseEntity.ok(new PageResponse<>(responses, page, size, total));
     }
 }
