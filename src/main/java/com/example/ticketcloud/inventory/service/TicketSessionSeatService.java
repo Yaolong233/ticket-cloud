@@ -48,6 +48,25 @@ public class TicketSessionSeatService {
         return ticketSessionSeatMapper.findBySessionId(sessionId);
     }
 
+    /** 按场次和区域查询按物理位置排好序的座位列表。 */
+    public List<TicketSessionSeat> findBySessionIdAndZoneCodeOrdered(Long sessionId, String zoneCode) {
+        String normalizedZone = normalizeZoneCode(zoneCode);
+        return ticketSessionSeatMapper.findBySessionIdAndZoneCodeOrdered(sessionId, normalizedZone);
+    }
+
+    /** 检查指定场次内是否存在目标区域。 */
+    public boolean existsZoneInSession(Long sessionId, String zoneCode) {
+        String normalizedZone = normalizeZoneCode(zoneCode);
+        return ticketSessionSeatMapper.countBySessionIdAndZoneCode(sessionId, normalizedZone) > 0;
+    }
+
+    private String normalizeZoneCode(String zoneCode) {
+        if (zoneCode == null || zoneCode.trim().isEmpty()) {
+            throw new IllegalArgumentException("区域编码不能为空");
+        }
+        return zoneCode.trim().toUpperCase(Locale.ROOT);
+    }
+
     /** 检查指定场次是否已有座位。 */
     public boolean hasSeats(Long sessionId) {
         return ticketSessionSeatMapper.countBySessionId(sessionId) > 0;

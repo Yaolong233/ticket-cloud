@@ -110,4 +110,33 @@ INSERT INTO ticket_session_seat (
 
     @Update("update  ticket_session_seat set status = 'SOLD' , hold_until = null where session_id = #{sessionId} and current_order_id = #{orderId} and status = 'HELD'")
     int markHeldSeatsSoldByOrder(@Param("sessionId") Long sessionId , @Param("orderId") Long orderId);
+
+    /** 按场次和区域查询座位，并按物理排、段、位置升序排列，供自动连座滑动窗口扫描。 */
+    @Select("""
+    SELECT
+        id,
+        session_id AS sessionId,
+        zone_code AS zoneCode,
+        zone_name AS zoneName,
+        row_no AS rowNo,
+        seat_label AS seatLabel,
+        segment_no AS segmentNo,
+        position_no AS positionNo,
+        seat_offset AS seatOffset,
+        price,
+        status
+    FROM ticket_session_seat
+    WHERE session_id = #{sessionId}
+      AND zone_code = #{zoneCode}
+    ORDER BY row_no ASC, segment_no ASC, position_no ASC, id ASC
+    """)
+    List<TicketSessionSeat> findBySessionIdAndZoneCodeOrdered(
+            @Param("sessionId") Long sessionId,
+            @Param("zoneCode") String zoneCode);
+
+    /** 统计指定场次某区域下的座位数，用于判断区域是否存在。 */
+    @Select("SELECT COUNT(*) FROM ticket_session_seat WHERE session_id = #{sessionId} AND zone_code = #{zoneCode}")
+    int countBySessionIdAndZoneCode(
+            @Param("sessionId") Long sessionId,
+            @Param("zoneCode") String zoneCode);
 }

@@ -374,7 +374,7 @@
 
 ---
 
-## M2 · 自动连座与高并发查询优化（TASK-13 ~ TASK-17）
+## M2 · 自动连座、高并发缓存、Lua 预扣与限流熔断（TASK-13 ~ TASK-17）
 
 ### [TASK-13] 实现自动连座滑动窗口选择器（纯算法与查询）
 
@@ -472,15 +472,15 @@
 
 ---
 
-### [TASK-16] 接入 Redis 座位图缓存、事务提交后失效与受控回源
+### [TASK-16] 接入 Redis / Redisson 座位图缓存、事务提交后失效与受控回源
 
 - **估算**：2 天
 - **前置依赖**：TASK-15, TASK-14
-- **任务目标**：引入 Spring Data Redis，缓存静态布局（TTL 24h）与动态可售位图（TTL 3s），在库存变更事务 `afterCommit` 阶段自动失效动态位图，并使用信号量限制并发回源保护 MySQL。
+- **任务目标**：引入 Spring Data Redis 与 Redisson，缓存静态布局（TTL 24h）与动态可售位图（TTL 3s），在库存变更事务 `afterCommit` 阶段自动失效动态位图，并使用 Redisson 分布式信号量/锁（兼容单机降级信号量）限制并发回源保护 MySQL。
 
 #### 📦 交付物清单（新建 / 修改文件）
 1. **[修改已有]** `pom.xml` & `src/main/resources/application.properties`
-   - 引入 `spring-boot-starter-data-redis` 与 Jackson 序列化支持；配置 Redis 连接与超时参数。
+   - 引入 `spring-boot-starter-data-redis`、`redisson` 客户端与 Jackson 序列化支持；配置 Redis 连接与超时参数。
 2. **[新建类]** `src/main/java/com/example/ticketcloud/inventory/cache/RedisSeatMapCache.java`
    - 维护两个 Redis Key（按 [02_DATA_DESIGN.md §4](02_DATA_DESIGN.md)）：
      - `ticket:v1:session:{id}:layout:1`（JSON 静态布局，TTL 24 小时）
@@ -488,7 +488,7 @@
    - 提供 `evictAvailabilityAfterCommit(Long sessionId)` 方法：
      - 使用 `TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() { @Override public void afterCommit() { ... } })` 在事务真正提交后删除 `availability` Key；删除失败仅打 WARN 日志，依靠 3 秒 TTL 自动收敛。
 3. **[修改已有]** `SeatMapService.java`、`OrderCreationService.java`、`OrderClosingService.java`、`OrderPaymentService.java`
-   - 在 `SeatMapService` 中加入缓存读取、版本与 seatCount 校验，以及 `ConcurrentHashMap<Long, Semaphore>`（单场回源并发限制）+ 全局回源 `Semaphore`；当 Redis 故障或缓存未命中时走有界回源，回源等待超时抛 `503 TEMPORARILY_UNAVAILABLE`；
+   - 在 `SeatMapService` 中加入缓存读取、版本与 seatCount 校验，以及基于 Redisson 分布式信号量/单飞锁（Redis 故障时自动降级为进程内 `ConcurrentHashMap<Long, Semaphore>` + 全局 `Semaphore`）的有界回源，等待超时抛 `503 TEMPORARILY_UNAVAILABLE`；
    - 在建单、关单、支付事务结束前注册 `redisSeatMapCache.evictAvailabilityAfterCommit(sessionId)`。
 4. **[新建测试]** `src/test/java/com/example/ticketcloud/application/SeatMapCacheIT.java`
 
@@ -499,11 +499,60 @@
 
 ---
 
+### [TASK-16B] 接入 Sentinel 限流、熔断与降级防护
+
+- **估算**：1.5 天
+- **前置依赖**：TASK-16
+- **任务目标**：在模块化单体中直接接入 Sentinel（不依赖微服务框架），对高频热点接口实施 QPS 限流保护（返回 `429 RATE_LIMITED`），并对 Redis 回源查询实施熔断降级保护（返回 `503 TEMPORARILY_UNAVAILABLE`），防止流量洪峰打垮交易数据库。
+
+#### 📦 交付物清单（新建 / 修改文件）
+1. **[修改已有]** `pom.xml` & `src/main/resources/application.properties`
+   - 引入 Sentinel 核心与 Web 适配依赖（`sentinel-core`、`sentinel-annotation-aspectj`、`sentinel-web-servlet` 或等效单体集成），通过配置项管理默认限流与熔断阈值。
+2. **[新建类]** `src/main/java/com/example/ticketcloud/common/resilience/SentinelRuleConfig.java`
+   - 集中注册资源与规则：
+     - 限流规则（`FlowRule`）：保护 `GET /api/v1/sessions/{id}/seats`（座位图高频刷新）与 `POST /api/v1/orders`（下单接口 QPS 保护）；
+     - 熔断降级规则（`DegradeRule`）：保护座位图回源重建资源，当慢调用比例或异常比例超阈值时进入熔断窗口，直接快速失败。
+3. **[修改已有]** `ApiExceptionHandler.java` & Web 拦截器
+   - 统一捕获 Sentinel 的 `FlowException` → 映射为 `429 RATE_LIMITED` 标准错误信封；
+   - 统一捕获 `DegradeException` → 映射为 `503 TEMPORARILY_UNAVAILABLE` 标准错误信封。
+4. **[新建测试]** `src/test/java/com/example/ticketcloud/web/SentinelProtectionIT.java`
+
+#### ✅ 验收标准 Checklist（DoD）
+- [ ] 超过 QPS 阈值访问座位图或下单接口，稳定返回 HTTP `429` 且错误码为 `RATE_LIMITED`（含 `requestId`）。
+- [ ] 触发熔断降级时，快速返回 HTTP `503` 且错误码为 `TEMPORARILY_UNAVAILABLE`，不继续向 MySQL 发起回源请求。
+
+---
+
+### [TASK-16C] 接入 Redis + Lua 热门场次原子预扣与 Redisson 分布式保护
+
+- **估算**：2 天
+- **前置依赖**：TASK-14, TASK-16
+- **任务目标**：针对热门秒杀场次，在 MySQL 强一致建单前增加一层 **Redis + Lua 原子预扣护城河**（一次性完成场次检查、用户限购预扣、座位/区域库存预扣），将绝大部分售罄/超限/重复抢座流量在 Redis 内存层 1ms 拦截，保护 MySQL；同时以 MySQL 事务作为最终事实源，支持落库失败自动回滚 Redis 预扣与 Redis 故障自动降级直连 MySQL。
+
+#### 📦 交付物清单（新建 / 修改文件）
+1. **[新建 Lua 脚本]**
+   - `src/main/resources/lua/pre_deduct_seats.lua`（手动/指定座位原子预扣：校验位图可售 + 用户限购额度，全部满足则置位占用并递增预扣计数；任一不满足直接返回精确错误码）
+   - `src/main/resources/lua/rollback_pre_deduct.lua`（MySQL 建单失败、订单取消或过期释放提交后，原子恢复 Redis 座位位图与用户预扣额度）
+2. **[新建类]** `src/main/java/com/example/ticketcloud/inventory/cache/RedisInventoryPreDeductService.java`
+   - 扩展 `API-23 POST /api/v1/admin/sessions/{id}/preheat`：使用 Redisson 分布式锁串行化预热，将场次座位可售状态与限购规则预热进 Redis；
+   - 提供 `tryPreDeduct(...)` 与 `rollbackPreDeduct(...)`；配置开关 `ticket.inventory.pre-deduct.enabled` 控制启用，Redis 不可用时降级放行由 MySQL 锁兜底。
+3. **[修改已有]** `OrderPlacementService.java`、`OrderClosingService.java`
+   - 热门已预热场次下单前先执行 `tryPreDeduct`；若预扣被拒直接返回 `409 SEAT_UNAVAILABLE` / `QUOTA_EXCEEDED` 不碰 MySQL；若 MySQL 建单事务回滚，立即执行 `rollbackPreDeduct`；
+   - 订单取消/超时关单事务提交后（`afterCommit`），同步恢复 Redis 预扣状态。
+4. **[新建测试]** `src/test/java/com/example/ticketcloud/application/RedisLuaPreDeductIT.java`
+
+#### ✅ 验收标准 Checklist（DoD）
+- [ ] 50 并发抢同一座位时，Lua 脚本仅放行 1 个请求进入 MySQL，其余 49 个在 Redis 层直接返回 `409 SEAT_UNAVAILABLE`。
+- [ ] MySQL 建单异常回滚或用户取消订单后，Redis 预扣座位与额度准确恢复，后续用户可正常购买。
+- [ ] Redis 宕机时自动降级走 MySQL 行锁链路，交易正确性不降级、不超卖。
+
+---
+
 ### [TASK-17] 升级前端支持紧凑位图渲染/自动选座与万座容量压测
 
 - **估算**：2 天
-- **前置依赖**：TASK-10, TASK-12, TASK-14, TASK-16
-- **任务目标**：前端 `app.js` 接入 `format=compact` 位图解码渲染与“自动连座”下单模式；编写万座场次（10,000 座）压测脚本，对比普通 JSON 与紧凑位图 + Redis 缓存的响应体积与分位延迟（P50/P95/P99）。
+- **前置依赖**：TASK-10, TASK-12, TASK-14, TASK-16, TASK-16B, TASK-16C
+- **任务目标**：前端 `app.js` 接入 `format=compact` 位图解码渲染与“自动连座”下单模式；编写万座场次（10,000 座）压测脚本，对比普通 JSON 与紧凑位图 + Redis 缓存的响应体积与分位延迟（P50/P95/P99），并验证 Sentinel 限流与 Redis + Lua 预扣的真实削峰效果。
 
 #### 📦 交付物清单（新建 / 修改文件）
 1. **[修改已有]** `src/main/resources/static/index.html` & `src/main/resources/static/app.js`
@@ -511,7 +560,7 @@
    - 使用 `format=compact` 拉取座位图，前端在浏览器用 `atob(availability)` 按位解码每个 `seatOffset` 的可售状态。
 2. **[新建压测脚本与报告]**
    - `perf/seat-map-load.js`（k6 或 JMeter / Java 压测脚本）
-   - `perf/README.md`（记录 10,000 座场次下：`format=json` 无缓存 vs `format=compact` + Redis 缓存的响应字节数、QPS、P95/P99 延迟、以及 Redis 故障降级表现）。
+   - `perf/README.md`（记录 10,000 座场次下：`format=json` 无缓存 vs `format=compact` + Redis 缓存的响应字节数、QPS、P95/P99 延迟；Sentinel 限流 429 保护表现；以及 Redis + Lua 预扣开启前后的 MySQL 写入压力对比）。
 
 #### ✅ 验收标准 Checklist（DoD）
 - [ ] 浏览器前端可通过自动连座模式成功下单，位图解码渲染与实际座位状态完全一致。

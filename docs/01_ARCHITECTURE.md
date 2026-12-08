@@ -14,7 +14,7 @@
 | 阶段 | 功能交付 | 发布准入 |
 |---|---|---|
 | M1 | 交易闭环、正式管理入口、列表、页面 | 真实 MySQL 事务验收、权限、部署和恢复演练 |
-| M2 | 自动连座、紧凑座位图、Redis、限流及压测 | 连座正确性、缓存故障降级和同口径性能对照 |
+| M2 | 自动连座、紧凑座位图、Redis/Redisson（含 Lua 预扣）、Sentinel 限流熔断及压测 | 连座正确性、缓存与预扣故障降级、429/503 防护和同口径性能对照 |
 | M3 | 数据库候补、RocketMQ 与 outbox | 先验收数据库撮合，再验收消息重复、失败和恢复 |
 
 M1、M2 可独立发布。真实支付、退款、转售与微服务拆分属于后续版本。
@@ -38,7 +38,7 @@ M1、M2 可独立发布。真实支付、退款、转售与微服务拆分属于
 
 ## 3. 技术栈与运行边界
 
-基线为 Java 21、Spring Boot 4.1.2、Spring Web MVC、Spring Security、Bean Validation、MyBatis Starter 4.0.0、MySQL Connector/J 和 Maven Wrapper。精确依赖版本以 [pom.xml](../pom.xml) 为准。MySQL 8.4 是目标部署版本。Redis 和 RocketMQ 5.x（支持原生毫秒级绝对定时消息投递）随阶段启用，客户端与服务端版本在接入任务中锁定。工程采用模块化单体（Modular Monolith）架构，通过包级限界上下文隔离各领域模块，避免过早引入分布式事务（2PC/Seata）带来的吞吐量损耗，同时保留按模块边界拆分为微服务的演进能力。
+基线为 Java 21、Spring Boot 4.1.2、Spring Web MVC、Spring Security、Bean Validation、MyBatis Starter 4.0.0、MySQL Connector/J 和 Maven Wrapper。精确依赖版本以 [pom.xml](../pom.xml) 为准。MySQL 8.4 是目标部署版本。Redis / Redisson（座位图缓存、分布式信号量与热门场次 Lua 原子预扣）、Sentinel（单体接口限流与回源熔断降级）和 RocketMQ 5.x（支持原生毫秒级绝对定时消息投递）随阶段启用，客户端与服务端版本在接入任务中锁定。工程采用模块化单体（Modular Monolith）架构，通过包级限界上下文隔离各领域模块，避免过早引入分布式事务（2PC/Seata）带来的吞吐量损耗，同时保留按模块边界拆分为微服务的演进能力。
 
 ```mermaid
 flowchart LR
