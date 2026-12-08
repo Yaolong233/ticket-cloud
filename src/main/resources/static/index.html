@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ticket Cloud · 在线购票</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span>Ticket Cloud</span>
+      <span class="brand-badge">用户端</span>
+    </a>
+    <div class="topbar-actions">
+      <span id="userStatusText" class="muted">未登录</span>
+      <a id="adminNavLink" class="btn btn-sm hidden" href="/admin.html">管理后台</a>
+      <button id="logoutBtn" class="btn btn-sm hidden" type="button">退出登录</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="layout-grid">
+      <!-- 左侧：账号 + 演出列表 -->
+      <div>
+        <section id="authCard" class="card">
+          <div class="card-header">
+            <h2 class="card-title">账号登录 / 注册</h2>
+          </div>
+          <div class="tabs">
+            <button id="tabLoginBtn" class="tab-btn active" type="button">登录</button>
+            <button id="tabRegisterBtn" class="tab-btn" type="button">注册</button>
+          </div>
+          <form id="loginForm" class="form-grid">
+            <div class="field">
+              <label for="loginUsername">用户名</label>
+              <input id="loginUsername" name="username" required minlength="3" maxlength="50" autocomplete="username" />
+            </div>
+            <div class="field">
+              <label for="loginPassword">密码</label>
+              <input id="loginPassword" name="password" type="password" required minlength="8" maxlength="64" autocomplete="current-password" />
+            </div>
+            <button class="btn btn-primary" type="submit">登录</button>
+          </form>
+          <form id="registerForm" class="form-grid hidden">
+            <div class="field">
+              <label for="regUsername">用户名（字母/数字/下划线，3~50 位）</label>
+              <input id="regUsername" name="username" required minlength="3" maxlength="50" pattern="[A-Za-z0-9_]{3,50}" autocomplete="username" />
+            </div>
+            <div class="field">
+              <label for="regPassword">密码（8~64 位）</label>
+              <input id="regPassword" name="password" type="password" required minlength="8" maxlength="64" autocomplete="new-password" />
+            </div>
+            <button class="btn btn-primary" type="submit">注册并前往登录</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">在售演出</h2>
+            <button id="refreshShowsBtn" class="btn btn-sm" type="button">刷新</button>
+          </div>
+          <div id="showsList" class="list">
+            <div class="muted">正在加载演出列表...</div>
+          </div>
+          <div class="pagination">
+            <button id="showsPrevBtn" class="btn btn-sm" type="button">上一页</button>
+            <span id="showsPageInfo">第 1 页</span>
+            <button id="showsNextBtn" class="btn btn-sm" type="button">下一页</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- 右侧：场次 + 选座下单 + 订单详情与列表 -->
+      <div>
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="selectedShowTitle" class="card-title">请选择一场演出</h2>
+              <div id="selectedShowDesc" class="muted">点击左侧公开演出查看可售场次</div>
+            </div>
+          </div>
+          <div id="sessionsList" class="list">
+            <div class="muted">暂未选择演出</div>
+          </div>
+        </section>
+
+        <section id="seatMapSection" class="card hidden">
+          <div class="card-header">
+            <div>
+              <h2 id="seatMapTitle" class="card-title">选座购票</h2>
+              <div id="seatMapMeta" class="muted"></div>
+            </div>
+            <button id="refreshSeatsBtn" class="btn btn-sm" type="button">刷新座位</button>
+          </div>
+
+          <div class="seat-legend">
+            <span class="legend-item"><span class="legend-dot" style="background: var(--seat-available);"></span>可售</span>
+            <span class="legend-item"><span class="legend-dot" style="background: var(--seat-selected);"></span>已选</span>
+            <span class="legend-item"><span class="legend-dot" style="background: var(--seat-held);"></span>锁定中</span>
+            <span class="legend-item"><span class="legend-dot" style="background: var(--seat-sold);"></span>已售</span>
+          </div>
+
+          <div id="seatMapContainer"></div>
+
+          <div class="checkout-bar">
+            <div>
+              <div id="selectedSeatsSummary">未选择座位</div>
+              <div class="muted mono">Idempotency-Key: <span id="idempotencyKeyDisplay">-</span></div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button id="clearSelectionBtn" class="btn btn-sm" type="button">清空选择</button>
+              <button id="placeOrderBtn" class="btn btn-primary" type="button" disabled>提交订单</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">我的订单</h2>
+            <button id="refreshOrdersBtn" class="btn btn-sm" type="button">刷新订单</button>
+          </div>
+
+          <div id="activeOrderBox" class="order-detail-box hidden"></div>
+
+          <div id="ordersContainer">
+            <div class="muted">登录后查看本人订单</div>
+          </div>
+
+          <div id="ordersPagination" class="pagination hidden">
+            <button id="ordersPrevBtn" class="btn btn-sm" type="button">上一页</button>
+            <span id="ordersPageInfo">第 1 页</span>
+            <button id="ordersNextBtn" class="btn btn-sm" type="button">下一页</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

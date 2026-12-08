@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ticket Cloud · 管理后台</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/admin.html">
+      <span>Ticket Cloud</span>
+      <span class="brand-badge">管理后台</span>
+    </a>
+    <div class="topbar-actions">
+      <span id="adminUserText" class="muted">未登录</span>
+      <a class="btn btn-sm" href="/">返回用户端</a>
+      <button id="adminLogoutBtn" class="btn btn-sm hidden" type="button">退出登录</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 管理员登录卡片 -->
+    <section id="adminLoginCard" class="card" style="max-width:440px; margin:24px auto;">
+      <div class="card-header">
+        <h2 class="card-title">管理员登录</h2>
+      </div>
+      <form id="adminLoginForm" class="form-grid">
+        <div class="field">
+          <label for="adminUsername">管理员用户名</label>
+          <input id="adminUsername" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="adminPassword">密码</label>
+          <input id="adminPassword" type="password" required autocomplete="current-password" />
+        </div>
+        <button class="btn btn-primary" type="submit">登录管理后台</button>
+      </form>
+    </section>
+
+    <!-- 非管理员提示 -->
+    <div id="nonAdminBanner" class="banner banner-warn hidden">
+      当前登录账号不是 <strong>ADMIN</strong> 角色，无法执行管理操作（服务端将返回 403 ADMIN_REQUIRED）。请退出并使用管理员账号登录。
+    </div>
+
+    <!-- 管理工作台 -->
+    <div id="adminWorkspace" class="hidden">
+      <div id="lastCreatedBanner" class="banner banner-info hidden"></div>
+
+      <div class="admin-grid">
+        <!-- 1. 演出管理 -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">1. 创建演出（API-15）</h2>
+          </div>
+          <form id="createShowForm" class="form-grid">
+            <div class="field">
+              <label for="createShowTitle">演出标题 *</label>
+              <input id="createShowTitle" required maxlength="200" placeholder="例如：星河交响音乐会" />
+            </div>
+            <div class="field">
+              <label for="createShowDesc">演出简介</label>
+              <textarea id="createShowDesc" placeholder="可选"></textarea>
+            </div>
+            <div class="field">
+              <label for="createShowPoster">海报 URL</label>
+              <input id="createShowPoster" maxlength="1024" placeholder="可选，如 https://example.com/poster.jpg" />
+            </div>
+            <button class="btn btn-primary" type="submit">创建演出</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">2. 编辑演出（PATCH API-16）</h2>
+          </div>
+          <form id="patchShowForm" class="form-grid">
+            <div class="field">
+              <label for="patchShowId">演出 ID *</label>
+              <input id="patchShowId" required pattern="[1-9][0-9]{0,18}" placeholder="正整数 ID" />
+            </div>
+            <div class="field">
+              <label for="patchShowTitle">新标题（留空则不修改）</label>
+              <input id="patchShowTitle" maxlength="200" />
+            </div>
+            <div class="field">
+              <label for="patchShowDesc">新简介（留空且未勾选清空则不修改）</label>
+              <textarea id="patchShowDesc"></textarea>
+              <label style="display:flex; align-items:center; gap:6px; margin-top:4px; font-weight:400;">
+                <input id="patchClearDesc" type="checkbox" style="width:auto;" /> 显式清空简介（设为 null）
+              </label>
+            </div>
+            <div class="field">
+              <label for="patchShowPoster">新海报 URL（留空且未勾选清空则不修改）</label>
+              <input id="patchShowPoster" maxlength="1024" />
+              <label style="display:flex; align-items:center; gap:6px; margin-top:4px; font-weight:400;">
+                <input id="patchClearPoster" type="checkbox" style="width:auto;" /> 显式清空海报（设为 null）
+              </label>
+            </div>
+            <button class="btn btn-primary" type="submit">更新演出</button>
+          </form>
+        </section>
+
+        <!-- 3. 场次创建与草稿编辑 -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">3. 创建场次（API-17）</h2>
+          </div>
+          <form id="createSessionForm" class="form-grid">
+            <div class="form-row-2">
+              <div class="field">
+                <label for="csShowId">所属演出 ID *</label>
+                <input id="csShowId" required pattern="[1-9][0-9]{0,18}" />
+              </div>
+              <div class="field">
+                <label for="csMaxBuyLimit">每人限购 *</label>
+                <input id="csMaxBuyLimit" type="number" min="1" max="100" value="4" required />
+              </div>
+            </div>
+            <div class="field">
+              <label for="csVenueName">场馆名称 *</label>
+              <input id="csVenueName" required maxlength="200" placeholder="例如：国家大剧院音乐厅" />
+            </div>
+            <div class="field">
+              <label for="csSaleStart">开售时间（本地时间，自动转 UTC）*</label>
+              <input id="csSaleStart" type="datetime-local" required />
+            </div>
+            <div class="field">
+              <label for="csSaleEnd">停售时间（需晚于开售、不晚于开演）*</label>
+              <input id="csSaleEnd" type="datetime-local" required />
+            </div>
+            <div class="field">
+              <label for="csStartTime">开演时间 *</label>
+              <input id="csStartTime" type="datetime-local" required />
+            </div>
+            <button class="btn btn-primary" type="submit">创建草稿场次</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">4. 编辑草稿场次 & 发布/停售（API-18 / 20 / 21）</h2>
+          </div>
+          <form id="patchSessionForm" class="form-grid">
+            <div class="form-row-2">
+              <div class="field">
+                <label for="psSessionId">场次 ID *</label>
+                <input id="psSessionId" required pattern="[1-9][0-9]{0,18}" />
+              </div>
+              <div class="field">
+                <label for="psMaxBuyLimit">新限购（留空不改）</label>
+                <input id="psMaxBuyLimit" type="number" min="1" max="100" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="psVenueName">新场馆名称（留空不改）</label>
+              <input id="psVenueName" maxlength="200" />
+            </div>
+            <div class="form-row-3">
+              <div class="field">
+                <label for="psSaleStart">新开售时间</label>
+                <input id="psSaleStart" type="datetime-local" />
+              </div>
+              <div class="field">
+                <label for="psSaleEnd">新停售时间</label>
+                <input id="psSaleEnd" type="datetime-local" />
+              </div>
+              <div class="field">
+                <label for="psStartTime">新开演时间</label>
+                <input id="psStartTime" type="datetime-local" />
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-primary" type="submit">保存草稿修改</button>
+              <button id="publishSessionBtn" class="btn btn-success" type="button">发布场次（PUBLISHED）</button>
+              <button id="stopSaleSessionBtn" class="btn btn-danger" type="button">停止售卖（STOPPED）</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <!-- 5. 座位批量初始化 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">5. 初始化场次座位布局（API-19）</h2>
+          <span class="muted">仅 DRAFT 草稿场次允许初始化，zoneCode 落库自动大写归一</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-row-3">
+            <div class="field">
+              <label for="seatSessionId">场次 ID *</label>
+              <input id="seatSessionId" required pattern="[1-9][0-9]{0,18}" />
+            </div>
+            <div class="field">
+              <label for="genZoneCode">快速生成：区域码</label>
+              <input id="genZoneCode" value="A" maxlength="32" />
+            </div>
+            <div class="field">
+              <label for="genZoneName">快速生成：区域名</label>
+              <input id="genZoneName" value="前排VIP区" maxlength="100" />
+            </div>
+          </div>
+
+          <div class="form-row-3">
+            <div class="field">
+              <label for="genRows">排数（从 1 开始）</label>
+              <input id="genRows" type="number" min="1" max="50" value="2" />
+            </div>
+            <div class="field">
+              <label for="genCols">每排座位数</label>
+              <input id="genCols" type="number" min="1" max="50" value="4" />
+            </div>
+            <div class="field">
+              <label for="genPrice">统一票价（元）</label>
+              <input id="genPrice" type="number" step="0.01" min="0.01" value="199.00" />
+            </div>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="generateSeatsBtn" class="btn btn-sm" type="button">生成座位 JSON（覆盖）</button>
+            <button id="appendSeatsBtn" class="btn btn-sm" type="button">追加区域座位 JSON</button>
+          </div>
+
+          <div class="field">
+            <label for="seatsJsonInput">座位列表 JSON（数组元素需含 zoneCode, zoneName, rowNo, seatLabel, segmentNo, positionNo, price）</label>
+            <textarea id="seatsJsonInput" class="mono" style="min-height:140px;" placeholder='[{"zoneCode":"A","zoneName":"前区","rowNo":1,"seatLabel":"1","segmentNo":1,"positionNo":1,"price":199.00}]'></textarea>
+          </div>
+
+          <div>
+            <button id="submitSeatsBtn" class="btn btn-primary" type="button">提交初始化座位</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. 管理端订单筛选 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">6. 全部订单查询（API-22）</h2>
+        </div>
+
+        <form id="adminOrderFilterForm" class="form-row-3" style="margin-bottom:14px; align-items:end;">
+          <div class="field">
+            <label for="filterSessionId">按场次 ID 筛选（可选）</label>
+            <input id="filterSessionId" pattern="[1-9][0-9]{0,18}" placeholder="留空表示全部场次" />
+          </div>
+          <div class="field">
+            <label for="filterStatus">按订单状态筛选（可选）</label>
+            <select id="filterStatus">
+              <option value="">全部状态</option>
+              <option value="PENDING_PAYMENT">PENDING_PAYMENT（待支付）</option>
+              <option value="PAID">PAID（已支付）</option>
+              <option value="CANCELLED">CANCELLED（已取消）</option>
+              <option value="EXPIRED">EXPIRED（已过期）</option>
+            </select>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-primary" type="submit">查询订单</button>
+            <button id="resetOrderFilterBtn" class="btn" type="button">重置</button>
+          </div>
+        </form>
+
+        <div id="adminOrdersTableContainer">
+          <div class="muted">点击“查询订单”加载数据</div>
+        </div>
+
+        <div id="adminOrdersPagination" class="pagination hidden">
+          <button id="adminOrdersPrevBtn" class="btn btn-sm" type="button">上一页</button>
+          <span id="adminOrdersPageInfo">第 1 页</span>
+          <button id="adminOrdersNextBtn" class="btn btn-sm" type="button">下一页</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

@@ -6,11 +6,14 @@ import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.catalog.service.TicketShowService;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.exception.ResourceNotFoundException;
-import com.example.ticketcloud.web.dto.*;
-import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
+import com.example.ticketcloud.web.dto.PageResponse;
+import com.example.ticketcloud.web.dto.TicketSessionResponse;
+import com.example.ticketcloud.web.dto.TicketShowResponse;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -56,65 +59,6 @@ public class TicketShowController {
         response.setStatus(session.getStatus());
         response.setMaxBuyLimit(session.getMaxBuyLimit());
         return response;
-    }
-
-    /** 根据编号查询演出项目。 */
-    @GetMapping("/api/dev/shows/{id}")
-    public ResponseEntity<TicketShowResponse> findById(@PathVariable("id") Long id) {
-        requirePositiveId(id);
-        TicketShow show = ticketShowService.findById(id);
-        if (show == null) {
-            throw new ResourceNotFoundException(ErrorCode.SHOW_NOT_FOUND, "演出不存在");
-        }
-        return ResponseEntity.ok(toShowResponse(show));
-    }
-
-    /** 查询演出下的全部场次。 */
-    @GetMapping("/api/dev/shows/{id}/sessions")
-    public ResponseEntity<List<TicketSessionResponse>> findByShowId(@PathVariable("id") Long id) {
-        requirePositiveId(id);
-        List<TicketSession> ticketSessions = ticketSessionService.findByShowId(id);
-        if (ticketSessions == null) {
-            throw new ResourceNotFoundException(ErrorCode.SHOW_NOT_FOUND, "演出不存在");
-        }
-        List<TicketSessionResponse> responses = new ArrayList<>();
-        for (TicketSession ticketSession : ticketSessions) {
-            responses.add(toSessionResponse(ticketSession));
-        }
-        return ResponseEntity.ok(responses);
-    }
-
-    /** 根据请求创建演出并返回演出信息。 */
-    @PostMapping("/api/dev/shows")
-    public ResponseEntity<TicketShowResponse> createShow(@Valid @RequestBody CreateTicketShowRequest request) {
-        TicketShow show = ticketShowService.create(
-                request.getTitle(),
-                request.getDescription(),
-                request.getPosterUrl()
-        );
-        return ResponseEntity.status(HttpStatus.CREATED).body(toShowResponse(show));
-    }
-
-    /** 在指定演出下创建场次并返回场次信息。 */
-    @PostMapping("/api/dev/shows/{id}/sessions")
-    public ResponseEntity<TicketSessionResponse> createSession(
-            @PathVariable("id") Long showId,
-            @Valid @RequestBody CreateTicketSessionRequest request) {
-        requirePositiveId(showId);
-        TicketSession session = ticketSessionService.create(
-                showId,
-                request.getVenueName(),
-                request.getStartTime(),
-                request.getSaleStartTime(),
-                request.getSaleEndTime(),
-                request.getMaxBuyLimit()
-        );
-
-        if (session == null) {
-            throw new ResourceNotFoundException(ErrorCode.SHOW_NOT_FOUND, "演出不存在");
-        }
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(toSessionResponse(session));
     }
 
     /** 查询演出下已发布或已停售的场次。 */

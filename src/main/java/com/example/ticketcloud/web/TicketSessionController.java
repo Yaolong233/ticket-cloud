@@ -84,7 +84,7 @@ public class TicketSessionController {
     }
 
     /** 接收座位列表并初始化指定场次的布局。 */
-    @PostMapping({"/api/dev/sessions/{id}/seats", "/api/v1/admin/sessions/{id}/seats"})
+    @PostMapping("/api/v1/admin/sessions/{id}/seats")
     public ResponseEntity<Map<String, Integer>> initializeSeats(
             @PathVariable("id") Long sessionId,
             @Valid @RequestBody InitializeSessionSeatsRequest request) {
@@ -106,18 +106,6 @@ public class TicketSessionController {
             throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("seatCount", seatCount));
-    }
-
-    /** 返回管理员查看的场次座位列表。 */
-    @GetMapping("/api/dev/sessions/{id}/seats")
-    public ResponseEntity<List<TicketSessionSeatResponse>> findSeatsBySessionId(
-            @PathVariable("id") Long sessionId) {
-        requirePositiveId(sessionId);
-        List<TicketSessionSeat> seats = seatQueryService.findBySessionId(sessionId);
-        if (seats == null) {
-            throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
-        }
-        return ResponseEntity.ok(toSeatResponses(seats));
     }
 
     /** 检查发布条件并发布场次。 */
