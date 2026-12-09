@@ -1,6 +1,7 @@
 package com.example.ticketcloud.web;
 
 import com.example.ticketcloud.application.SeatInitializationService;
+import com.example.ticketcloud.application.SeatMapService;
 import com.example.ticketcloud.application.SeatQueryService;
 import com.example.ticketcloud.application.SessionPublicationService;
 import com.example.ticketcloud.application.SessionStopSaleService;
@@ -25,6 +26,7 @@ import java.util.Map;
 public class TicketSessionController {
     private final SeatInitializationService seatInitializationService;
     private final SeatQueryService seatQueryService;
+    private final SeatMapService seatMapService;
     private final SessionPublicationService sessionPublicationService;
     private final SessionStopSaleService sessionStopSaleService;
     private final TicketSessionService ticketSessionService;
@@ -32,12 +34,14 @@ public class TicketSessionController {
     TicketSessionController(
             SeatInitializationService seatInitializationService,
             SeatQueryService seatQueryService,
+            SeatMapService seatMapService,
             SessionPublicationService sessionPublicationService,
             SessionStopSaleService sessionStopSaleService,
             TicketSessionService ticketSessionService
         ) {
         this.seatInitializationService = seatInitializationService;
         this.seatQueryService = seatQueryService;
+        this.seatMapService = seatMapService;
         this.sessionPublicationService = sessionPublicationService;
         this.sessionStopSaleService = sessionStopSaleService;
         this.ticketSessionService = ticketSessionService;
@@ -130,16 +134,38 @@ public class TicketSessionController {
         return ResponseEntity.noContent().build();
     }
 
-    /** 查询对外可见场次的座位。 */
+    /** 查询对外可见场次的座位，支持 format=json（默认数组）与 format=compact（布局+位图）。 */
     @GetMapping("/api/v1/sessions/{id}/seats")
-    public ResponseEntity<List<TicketSessionSeatResponse>> findPublicSeatsBySessionId(
-            @PathVariable("id") Long sessionId) {
+    public ResponseEntity<?> findPublicSeatsBySessionId(
+            @PathVariable("id") Long sessionId,
+            @RequestParam(name = "format", defaultValue = "json") String format) {
         requirePositiveId(sessionId);
-        List<TicketSessionSeat> seats = seatQueryService.findPublicSeatsBySessionId(sessionId);
-        if (seats == null) {
+        if ("json".equals(format)) {
+            List<TicketSessionSeat> seats = seatQueryService.findPublicSeatsBySessionId(sessionId);
+            if (seats == null) {
+                throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
+            }
+            return ResponseEntity.ok(toSeatResponses(seats));
+        }
+        if ("compact".equals(format)) {
+            CompactSeatMapResponse compact = seatMapService.getCompactPublicSeatMap(sessionId);
+            if (compact == null) {
+                throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
+            }
+            return ResponseEntity.ok(compact);
+        }
+        throw new IllegalArgumentException("不支持的座位图格式，仅允许 json 或 compact");
+    }
+
+    /** 管理员预热已发布或已停售场次的紧凑座位图布局（API-23）。 */
+    @PostMapping("/api/v1/admin/sessions/{id}/preheat")
+    public ResponseEntity<PreheatSessionResponse> preheat(@PathVariable("id") Long sessionId) {
+        requirePositiveId(sessionId);
+        PreheatSessionResponse response = seatMapService.preheatSession(sessionId);
+        if (response == null) {
             throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
         }
-        return ResponseEntity.ok(toSeatResponses(seats));
+        return ResponseEntity.ok(response);
     }
 
     @PatchMapping("/api/v1/admin/sessions/{id}")
