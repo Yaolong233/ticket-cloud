@@ -4,36 +4,96 @@ import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
+import com.example.ticketcloud.web.dto.CreateOrderRequest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.function.Supplier;
 
-/** 整理手动下单请求，识别重试并调用创建事务。 */
+/** 整理手动与自动连座下单请求，识别幂等重试并调用统一建单事务。 */
 @Service
 public class OrderPlacementService {
+
+    private static final int MAX_AUTO_CONTENTION_ATTEMPTS = 5;
+
     private final OrderRequestNormalizer orderRequestNormalizer;
     private final TicketOrderService ticketOrderService;
-    private final ManualOrderCreationService manualOrderCreationService;
+    private final OrderCreationService orderCreationService;
 
-    /** 注入OrderPlacementService执行业务所需的依赖。 */
     public OrderPlacementService(
             OrderRequestNormalizer orderRequestNormalizer,
             TicketOrderService ticketOrderService,
-            ManualOrderCreationService manualOrderCreationService) {
+            OrderCreationService orderCreationService) {
         this.orderRequestNormalizer = orderRequestNormalizer;
         this.ticketOrderService = ticketOrderService;
-        this.manualOrderCreationService = manualOrderCreationService;
+        this.orderCreationService = orderCreationService;
     }
 
-    /** 校验下单请求并返回新订单或同一次购买的原订单。 */
-    public OrderPlacementResult placeManualOrder(
-            Long userId, String sessionId, List<String> seatsId, String idempotencyKey) {
-        Long normalizedSessionId = orderRequestNormalizer.normalizeSessionId(sessionId);
-        List<Long> normalizedSeatsIds = orderRequestNormalizer.normalizeSeatIds(seatsId);
-        String normalizedKey = orderRequestNormalizer.normalizeIdempotencyKey(idempotencyKey);
-        String requestHash = orderRequestNormalizer.createManualRequestHash(normalizedSessionId, normalizedSeatsIds);
+    /** 统一入口：校验手动选座与自动连座二选一并分发下单。 */
+    public OrderPlacementResult placeOrder(Long userId, CreateOrderRequest request, String idempotencyKey) {
+        if (request == null) {
+            throw new IllegalArgumentException("下单请求不能为空");
+        }
+        boolean hasManual = request.getSeatIds() != null;
+        boolean hasAuto = request.getAutoSelect() != null;
+        if (hasManual == hasAuto) {
+            throw new IllegalArgumentException("seatIds 与 autoSelect 必须且只能提供一种");
+        }
+        if (hasManual) {
+            return placeManualOrder(userId, request.getSessionId(), request.getSeatIds(), idempotencyKey);
+        }
+        CreateOrderRequest.AutoSelectRequest auto = request.getAutoSelect();
+        return placeAutoOrder(userId, request.getSessionId(), auto.getZoneCode(), auto.getCount(), idempotencyKey);
+    }
 
+    /** 校验手动选座请求并返回新订单或同一次购买的原订单。 */
+    public OrderPlacementResult placeManualOrder(
+            Long userId, String sessionId, List<String> seatIds, String idempotencyKey) {
+        Long normalizedSessionId = orderRequestNormalizer.normalizeSessionId(sessionId);
+        List<Long> normalizedSeatIds = orderRequestNormalizer.normalizeSeatIds(seatIds);
+        String normalizedKey = orderRequestNormalizer.normalizeIdempotencyKey(idempotencyKey);
+        String requestHash = orderRequestNormalizer.createManualRequestHash(normalizedSessionId, normalizedSeatIds);
+
+        return executeIdempotentOrder(
+                userId,
+                normalizedKey,
+                requestHash,
+                () -> orderCreationService.createManualOrder(
+                        userId, normalizedSessionId, normalizedSeatIds, normalizedKey, requestHash)
+        );
+    }
+
+    /** 校验自动连座请求，在并发选座撞车时以新快照重试并返回订单。 */
+    public OrderPlacementResult placeAutoOrder(
+            Long userId, String sessionId, String zoneCode, Integer count, String idempotencyKey) {
+        Long normalizedSessionId = orderRequestNormalizer.normalizeSessionId(sessionId);
+        String normalizedZoneCode = orderRequestNormalizer.normalizeZoneCode(zoneCode);
+        int normalizedCount = orderRequestNormalizer.normalizeAutoCount(count);
+        String normalizedKey = orderRequestNormalizer.normalizeIdempotencyKey(idempotencyKey);
+        String requestHash = orderRequestNormalizer.createAutoRequestHash(
+                normalizedSessionId, normalizedZoneCode, normalizedCount);
+
+        return executeIdempotentOrder(userId, normalizedKey, requestHash, () -> {
+            for (int attempt = 1; attempt <= MAX_AUTO_CONTENTION_ATTEMPTS; attempt++) {
+                try {
+                    return orderCreationService.createAutoOrder(
+                            userId, normalizedSessionId, normalizedZoneCode, normalizedCount, normalizedKey, requestHash);
+                } catch (OrderCreationService.AutoSelectSeatContentionException ignored) {
+                    if (attempt == MAX_AUTO_CONTENTION_ATTEMPTS) {
+                        throw new BusinessConflictException("所选区域无足够连续座位", ErrorCode.SEAT_UNAVAILABLE);
+                    }
+                }
+            }
+            throw new BusinessConflictException("所选区域无足够连续座位", ErrorCode.SEAT_UNAVAILABLE);
+        });
+    }
+
+    private OrderPlacementResult executeIdempotentOrder(
+            Long userId,
+            String normalizedKey,
+            String requestHash,
+            Supplier<OrderPlacementResult> creationAction) {
         TicketOrder existOrder = ticketOrderService.findByUserIdAndIdempotencyKey(userId, normalizedKey);
         if (existOrder != null) {
             if (!existOrder.getRequestHash().equals(requestHash)) {
@@ -42,18 +102,13 @@ public class OrderPlacementService {
             return new OrderPlacementResult(existOrder, false);
         }
         try {
-            return manualOrderCreationService.create(
-                    userId,
-                    normalizedSessionId,
-                    normalizedSeatsIds,
-                    normalizedKey,
-                    requestHash
-            );
+            return creationAction.get();
         } catch (DuplicateKeyException exception) {
             TicketOrder order = ticketOrderService.findByUserIdAndIdempotencyKey(userId, normalizedKey);
             if (order == null) {
                 throw exception;
-            } else if (!order.getRequestHash().equals(requestHash)) {
+            }
+            if (!order.getRequestHash().equals(requestHash)) {
                 throw new BusinessConflictException("同一个幂等键不能用于不同的购买内容", ErrorCode.IDEMPOTENCY_CONFLICT);
             }
             return new OrderPlacementResult(order, false);

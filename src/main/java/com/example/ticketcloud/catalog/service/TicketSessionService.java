@@ -33,9 +33,14 @@ public class TicketSessionService {
         return ticketSessionMapper.findByShowId(showId);
     }
 
-    /** 按编号查询并锁定演出场次记录。 */
+    /** 按编号查询并加排他锁锁定演出场次记录。 */
     public TicketSession findByIdForUpdate(Long id) {
         return ticketSessionMapper.findByIdForUpdate(id);
+    }
+
+    /** 按编号查询并加共享锁读取演出场次记录。 */
+    public TicketSession findByIdForShare(Long id) {
+        return ticketSessionMapper.findByIdForShare(id);
     }
 
     /** 根据编号查询演出场次。 */

@@ -38,10 +38,15 @@ public interface TicketSessionMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(TicketSession session);
 
-    /** 按编号查询并锁定演出场次记录。 */
+    /** 按编号查询并加排他锁锁定演出场次记录（管理端写操作专用）。 */
     @Select(" select id , show_id as showId , venue_name as venueName , start_time as startTime , sale_start_time as saleStartTime " +
             " , sale_end_time as saleEndTime , status , max_buy_limit as maxBuyLimit , created_at as createdAt , updated_at as updatedAt from ticket_session  where id = #{id} for update")
     TicketSession findByIdForUpdate(@Param("id") Long id);
+
+    /** 按编号查询并加共享锁读取演出场次记录（允许买家并发下单，同时互斥管理员停售/修改）。 */
+    @Select(" select id , show_id as showId , venue_name as venueName , start_time as startTime , sale_start_time as saleStartTime " +
+            " , sale_end_time as saleEndTime , status , max_buy_limit as maxBuyLimit , created_at as createdAt , updated_at as updatedAt from ticket_session  where id = #{id} for share")
+    TicketSession findByIdForShare(@Param("id") Long id);
     /** 根据编号查询演出场次。 */
     @Select(" select id , show_id as showId , venue_name as venueName , start_time as startTime , sale_start_time as saleStartTime " +
             " , sale_end_time as saleEndTime , status , max_buy_limit as maxBuyLimit , created_at as createdAt , updated_at as updatedAt from ticket_session  where id = #{id}")

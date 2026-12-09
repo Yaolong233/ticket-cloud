@@ -80,15 +80,14 @@ public class TicketOrderController {
         }
     }
 
-    /** 校验下单请求并返回新订单或同一次购买的原订单。 */
+    /** 校验下单请求（支持手动选座或自动连座）并返回新订单或同一次购买的原订单。 */
     @PostMapping("/api/v1/orders")
-    public ResponseEntity<TicketOrderResponse> placeManualOrder(
+    public ResponseEntity<TicketOrderResponse> placeOrder(
             Authentication authentication,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreateOrderRequest request) {
         AppUser user = requireUser(authentication);
-        OrderPlacementResult result = orderPlacementService.placeManualOrder(
-                user.getId(), request.getSessionId(), request.getSeatIds(), idempotencyKey);
+        OrderPlacementResult result = orderPlacementService.placeOrder(user.getId(), request, idempotencyKey);
         if (result == null) {
             throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
         }
