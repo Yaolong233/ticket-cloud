@@ -5,6 +5,7 @@ import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.booking.service.TicketUserQuotaService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.service.DatabaseTimeService;
+import com.example.ticketcloud.inventory.cache.RedisSeatMapCache;
 import com.example.ticketcloud.inventory.service.TicketSessionSeatService;
 import org.hibernate.validator.internal.constraintvalidators.bv.notempty.NotEmptyValidatorForArray;
 import org.springframework.stereotype.Service;
@@ -19,13 +20,21 @@ public class OrderPaymentService {
     private final TicketSessionSeatService ticketSessionSeatService;
     private final DatabaseTimeService databaseTimeService;
     private final OrderClosingService orderClosingService;
+    private final RedisSeatMapCache redisSeatMapCache;
 
-    public OrderPaymentService(TicketOrderService ticketOrderService, TicketUserQuotaService ticketUserQuotaService, TicketSessionSeatService ticketSessionSeatService, DatabaseTimeService databaseTimeService, OrderClosingService orderClosingService) {
+    public OrderPaymentService(
+            TicketOrderService ticketOrderService,
+            TicketUserQuotaService ticketUserQuotaService,
+            TicketSessionSeatService ticketSessionSeatService,
+            DatabaseTimeService databaseTimeService,
+            OrderClosingService orderClosingService,
+            RedisSeatMapCache redisSeatMapCache) {
         this.ticketOrderService = ticketOrderService;
         this.ticketUserQuotaService = ticketUserQuotaService;
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.databaseTimeService = databaseTimeService;
         this.orderClosingService = orderClosingService;
+        this.redisSeatMapCache = redisSeatMapCache;
     }
     @Transactional
     public OrderPaymentResult pay(Long orderId, Long userId){
@@ -51,6 +60,7 @@ public class OrderPaymentService {
             ticketUserQuotaService.moveHeldQuotaToPaid(userId , order.getSessionId() , order.getSeatCount());
             order.setStatus("PAID");
             order.setPaidAt(now);
+            redisSeatMapCache.evictAvailabilityAfterCommit(order.getSessionId());
             return new OrderPaymentResult(order , false);
         }else{
             orderClosingService.closePendingOrderInTransaction(order , "EXPIRED" , now);

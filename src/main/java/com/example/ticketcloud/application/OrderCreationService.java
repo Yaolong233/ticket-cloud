@@ -11,6 +11,7 @@ import com.example.ticketcloud.catalog.service.TicketShowService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.service.DatabaseTimeService;
+import com.example.ticketcloud.inventory.cache.RedisSeatMapCache;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import com.example.ticketcloud.inventory.service.ContiguousSeatSelector;
 import com.example.ticketcloud.inventory.service.TicketSessionSeatService;
@@ -41,6 +42,7 @@ public class OrderCreationService {
     private final TicketSessionSeatService ticketSessionSeatService;
     private final ContiguousSeatSelector contiguousSeatSelector;
     private final DatabaseTimeService databaseTimeService;
+    private final RedisSeatMapCache redisSeatMapCache;
 
     public OrderCreationService(
             TicketSessionService ticketSessionService,
@@ -49,7 +51,8 @@ public class OrderCreationService {
             TicketOrderService ticketOrderService,
             TicketSessionSeatService ticketSessionSeatService,
             ContiguousSeatSelector contiguousSeatSelector,
-            DatabaseTimeService databaseTimeService) {
+            DatabaseTimeService databaseTimeService,
+            RedisSeatMapCache redisSeatMapCache) {
         this.ticketSessionService = ticketSessionService;
         this.ticketShowService = ticketShowService;
         this.ticketUserQuotaService = ticketUserQuotaService;
@@ -57,6 +60,7 @@ public class OrderCreationService {
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.contiguousSeatSelector = contiguousSeatSelector;
         this.databaseTimeService = databaseTimeService;
+        this.redisSeatMapCache = redisSeatMapCache;
     }
 
     /** 在事务内创建手动选座订单并占用对应座位。 */
@@ -210,6 +214,7 @@ public class OrderCreationService {
         for (TicketSessionSeat seat : lockedSeats) {
             ticketSessionSeatService.holdAvailableSeat(seat.getId(), orderId, order.getExpireTime());
         }
+        redisSeatMapCache.evictAvailabilityAfterCommit(session.getId());
         return new OrderPlacementResult(order, true);
     }
 }

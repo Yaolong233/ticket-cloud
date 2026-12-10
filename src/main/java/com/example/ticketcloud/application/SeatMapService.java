@@ -5,10 +5,18 @@ import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.service.DatabaseTimeService;
+import com.example.ticketcloud.inventory.cache.RedisSeatMapCache;
+import com.example.ticketcloud.inventory.cache.RedissonClientHolder;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import com.example.ticketcloud.inventory.service.TicketSessionSeatService;
 import com.example.ticketcloud.web.dto.CompactSeatMapResponse;
 import com.example.ticketcloud.web.dto.PreheatSessionResponse;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -16,27 +24,60 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
-/** 构建紧凑座位图（静态布局 + LSB-first Base64 可售位图）及场次预热契约。 */
+/** 构建紧凑座位图（静态布局 + LSB-first Base64 可售位图），集成 Redis/Redisson 缓存与受控回源。 */
 @Service
 public class SeatMapService {
 
+    private static final Logger log = LoggerFactory.getLogger(SeatMapService.class);
     public static final int LAYOUT_VERSION = 1;
 
     private final SeatQueryService seatQueryService;
     private final TicketSessionService ticketSessionService;
     private final TicketSessionSeatService ticketSessionSeatService;
     private final DatabaseTimeService databaseTimeService;
+    private final RedisSeatMapCache redisSeatMapCache;
+    private final RedissonClientHolder redissonClientHolder;
 
+    private final int perSessionPermits;
+    private final long acquireTimeoutMs;
+    private final Semaphore globalFallbackSemaphore;
+    private final ConcurrentHashMap<Long, Semaphore> sessionSemaphores = new ConcurrentHashMap<>();
+
+    @Autowired
     public SeatMapService(
             SeatQueryService seatQueryService,
             TicketSessionService ticketSessionService,
             TicketSessionSeatService ticketSessionSeatService,
-            DatabaseTimeService databaseTimeService) {
+            DatabaseTimeService databaseTimeService,
+            RedisSeatMapCache redisSeatMapCache,
+            RedissonClientHolder redissonClientHolder,
+            @Value("${ticket.seat-map.fallback.per-session-permits:4}") int perSessionPermits,
+            @Value("${ticket.seat-map.fallback.global-permits:32}") int globalPermits,
+            @Value("${ticket.seat-map.fallback.acquire-timeout-ms:200}") long acquireTimeoutMs) {
         this.seatQueryService = seatQueryService;
         this.ticketSessionService = ticketSessionService;
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.databaseTimeService = databaseTimeService;
+        this.redisSeatMapCache = redisSeatMapCache;
+        this.redissonClientHolder = redissonClientHolder;
+        this.perSessionPermits = Math.max(1, perSessionPermits);
+        this.acquireTimeoutMs = Math.max(10L, acquireTimeoutMs);
+        this.globalFallbackSemaphore = new Semaphore(Math.max(1, globalPermits));
+    }
+
+    /** 供纯单元测试直接验证位图编码逻辑的精简构造器。 */
+    SeatMapService(
+            SeatQueryService seatQueryService,
+            TicketSessionService ticketSessionService,
+            TicketSessionSeatService ticketSessionSeatService,
+            DatabaseTimeService databaseTimeService) {
+        this(seatQueryService, ticketSessionService, ticketSessionSeatService, databaseTimeService,
+                null, null, 4, 32, 200L);
     }
 
     /** 将按 seat_offset 升序排列的座位列表编码为低位优先（LSB-first）Base64 可售位图。 */
@@ -58,19 +99,24 @@ public class SeatMapService {
         return Base64.getEncoder().encodeToString(bitmap);
     }
 
-    /** 查询对外可见场次的紧凑座位图；场次不存在或未公开返回 null。 */
+    /** 查询对外可见场次的紧凑座位图：先验公开可见性，再读 Redis，未命中/故障时走受控回源。 */
     public CompactSeatMapResponse getCompactPublicSeatMap(Long sessionId) {
-        List<TicketSessionSeat> seats = seatQueryService.findPublicSeatsBySessionId(sessionId);
-        if (seats == null) {
+        TicketSession session = ticketSessionService.findById(sessionId);
+        if (session == null || (!"PUBLISHED".equals(session.getStatus()) && !"STOPPED".equals(session.getStatus()))) {
             return null;
         }
-        Instant asOf = databaseTimeService.currentUtcTime().toInstant(ZoneOffset.UTC);
-        String availability = encodeAvailabilityBitmap(seats);
-        List<CompactSeatMapResponse.SeatLayoutItem> layout = toLayoutItems(seats);
-        return new CompactSeatMapResponse(LAYOUT_VERSION, seats.size(), asOf, availability, layout);
+
+        if (redisSeatMapCache != null) {
+            Optional<CompactSeatMapResponse> cached = redisSeatMapCache.getCompactSeatMap(sessionId);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+        }
+
+        return rebuildWithBoundedFallback(sessionId);
     }
 
-    /** 校验并预热已发布或已停售场次的座位布局（M2 TASK-16 将在此写入 Redis）。 */
+    /** 校验并预热已发布或已停售场次的座位布局到 Redis（API-23）。 */
     public PreheatSessionResponse preheatSession(Long sessionId) {
         TicketSession session = ticketSessionService.findById(sessionId);
         if (session == null) {
@@ -79,9 +125,89 @@ public class SeatMapService {
         if (!"PUBLISHED".equals(session.getStatus()) && !"STOPPED".equals(session.getStatus())) {
             throw new BusinessConflictException("仅已发布或已停售场次允许预热", ErrorCode.STATE_CONFLICT);
         }
+        CompactSeatMapResponse snapshot = loadSnapshotFromDatabase(sessionId);
+        if (redisSeatMapCache != null && redisSeatMapCache.isCacheEnabled()) {
+            boolean written = redisSeatMapCache.putSnapshot(sessionId, snapshot);
+            if (!written) {
+                throw new BusinessConflictException("缓存服务暂不可用", ErrorCode.CACHE_UNAVAILABLE);
+            }
+        }
+        return new PreheatSessionResponse(sessionId.toString(), LAYOUT_VERSION, snapshot.seatCount());
+    }
+
+    private CompactSeatMapResponse rebuildWithBoundedFallback(Long sessionId) {
+        Semaphore sessionSemaphore = sessionSemaphores.computeIfAbsent(
+                sessionId, ignored -> new Semaphore(perSessionPermits));
+
+        boolean globalAcquired = false;
+        boolean sessionAcquired = false;
+        RLock distributedLock = null;
+        boolean distributedLocked = false;
+
+        try {
+            globalAcquired = globalFallbackSemaphore.tryAcquire(acquireTimeoutMs, TimeUnit.MILLISECONDS);
+            if (!globalAcquired) {
+                throw new BusinessConflictException("座位图查询过载，请稍后重试", ErrorCode.TEMPORARILY_UNAVAILABLE);
+            }
+            sessionAcquired = sessionSemaphore.tryAcquire(acquireTimeoutMs, TimeUnit.MILLISECONDS);
+            if (!sessionAcquired) {
+                throw new BusinessConflictException("当前场次查询繁忙，请稍后重试", ErrorCode.TEMPORARILY_UNAVAILABLE);
+            }
+
+            if (redissonClientHolder != null) {
+                Optional<RedissonClient> redissonOpt = redissonClientHolder.getClient();
+                if (redissonOpt.isPresent()) {
+                    try {
+                        distributedLock = redissonOpt.get().getLock("ticket:v1:session:" + sessionId + ":rebuild-lock");
+                        distributedLocked = distributedLock.tryLock(acquireTimeoutMs, 5000, TimeUnit.MILLISECONDS);
+                    } catch (Exception ex) {
+                        log.warn("Redisson 回源锁获取异常，回退本地信号量继续回源: sessionId={}, reason={}",
+                                sessionId, ex.getMessage());
+                    }
+                }
+            }
+
+            // 拿到回源许可/分布式锁后二次检查缓存，避免惊群重复查库
+            if (redisSeatMapCache != null) {
+                Optional<CompactSeatMapResponse> recheck = redisSeatMapCache.getCompactSeatMap(sessionId);
+                if (recheck.isPresent()) {
+                    return recheck.get();
+                }
+            }
+
+            CompactSeatMapResponse snapshot = loadSnapshotFromDatabase(sessionId);
+            if (redisSeatMapCache != null) {
+                redisSeatMapCache.putSnapshot(sessionId, snapshot);
+            }
+            return snapshot;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new BusinessConflictException("座位图回源被中断，请稍后重试", ErrorCode.TEMPORARILY_UNAVAILABLE);
+        } finally {
+            if (distributedLocked && distributedLock != null) {
+                try {
+                    if (distributedLock.isHeldByCurrentThread()) {
+                        distributedLock.unlock();
+                    }
+                } catch (Exception ex) {
+                    log.warn("释放 Redisson 回源锁失败: sessionId={}, reason={}", sessionId, ex.getMessage());
+                }
+            }
+            if (sessionAcquired) {
+                sessionSemaphore.release();
+            }
+            if (globalAcquired) {
+                globalFallbackSemaphore.release();
+            }
+        }
+    }
+
+    private CompactSeatMapResponse loadSnapshotFromDatabase(Long sessionId) {
         List<TicketSessionSeat> seats = ticketSessionSeatService.findBySessionId(sessionId);
-        encodeAvailabilityBitmap(seats);
-        return new PreheatSessionResponse(sessionId.toString(), LAYOUT_VERSION, seats.size());
+        Instant asOf = databaseTimeService.currentUtcTime().toInstant(ZoneOffset.UTC);
+        String availability = encodeAvailabilityBitmap(seats);
+        List<CompactSeatMapResponse.SeatLayoutItem> layout = toLayoutItems(seats);
+        return new CompactSeatMapResponse(LAYOUT_VERSION, seats.size(), asOf, availability, layout);
     }
 
     private List<CompactSeatMapResponse.SeatLayoutItem> toLayoutItems(List<TicketSessionSeat> seats) {
