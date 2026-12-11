@@ -4,6 +4,8 @@ import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
+import com.example.ticketcloud.common.resilience.SentinelGuard;
+import com.example.ticketcloud.common.resilience.SentinelRuleConfig;
 import com.example.ticketcloud.common.service.DatabaseTimeService;
 import com.example.ticketcloud.inventory.cache.RedisSeatMapCache;
 import com.example.ticketcloud.inventory.cache.RedissonClientHolder;
@@ -42,6 +44,7 @@ public class SeatMapService {
     private final DatabaseTimeService databaseTimeService;
     private final RedisSeatMapCache redisSeatMapCache;
     private final RedissonClientHolder redissonClientHolder;
+    private final SentinelGuard sentinelGuard;
 
     private final int perSessionPermits;
     private final long acquireTimeoutMs;
@@ -56,6 +59,7 @@ public class SeatMapService {
             DatabaseTimeService databaseTimeService,
             RedisSeatMapCache redisSeatMapCache,
             RedissonClientHolder redissonClientHolder,
+            SentinelGuard sentinelGuard,
             @Value("${ticket.seat-map.fallback.per-session-permits:4}") int perSessionPermits,
             @Value("${ticket.seat-map.fallback.global-permits:32}") int globalPermits,
             @Value("${ticket.seat-map.fallback.acquire-timeout-ms:200}") long acquireTimeoutMs) {
@@ -65,6 +69,7 @@ public class SeatMapService {
         this.databaseTimeService = databaseTimeService;
         this.redisSeatMapCache = redisSeatMapCache;
         this.redissonClientHolder = redissonClientHolder;
+        this.sentinelGuard = sentinelGuard;
         this.perSessionPermits = Math.max(1, perSessionPermits);
         this.acquireTimeoutMs = Math.max(10L, acquireTimeoutMs);
         this.globalFallbackSemaphore = new Semaphore(Math.max(1, globalPermits));
@@ -77,7 +82,7 @@ public class SeatMapService {
             TicketSessionSeatService ticketSessionSeatService,
             DatabaseTimeService databaseTimeService) {
         this(seatQueryService, ticketSessionService, ticketSessionSeatService, databaseTimeService,
-                null, null, 4, 32, 200L);
+                null, null, null, 4, 32, 200L);
     }
 
     /** 将按 seat_offset 升序排列的座位列表编码为低位优先（LSB-first）Base64 可售位图。 */
@@ -175,7 +180,11 @@ public class SeatMapService {
                 }
             }
 
-            CompactSeatMapResponse snapshot = loadSnapshotFromDatabase(sessionId);
+            CompactSeatMapResponse snapshot = (sentinelGuard != null)
+                    ? sentinelGuard.execute(
+                            SentinelRuleConfig.RESOURCE_SEAT_MAP_FALLBACK,
+                            () -> loadSnapshotFromDatabase(sessionId))
+                    : loadSnapshotFromDatabase(sessionId);
             if (redisSeatMapCache != null) {
                 redisSeatMapCache.putSnapshot(sessionId, snapshot);
             }

@@ -9,6 +9,8 @@ import com.example.ticketcloud.catalog.model.TicketSession;
 import com.example.ticketcloud.catalog.service.TicketSessionService;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.exception.ResourceNotFoundException;
+import com.example.ticketcloud.common.resilience.SentinelGuard;
+import com.example.ticketcloud.common.resilience.SentinelRuleConfig;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import com.example.ticketcloud.web.dto.*;
 import jakarta.validation.Valid;
@@ -30,6 +32,7 @@ public class TicketSessionController {
     private final SessionPublicationService sessionPublicationService;
     private final SessionStopSaleService sessionStopSaleService;
     private final TicketSessionService ticketSessionService;
+    private final SentinelGuard sentinelGuard;
     /** 注入TicketSessionController执行业务所需的依赖。 */
     TicketSessionController(
             SeatInitializationService seatInitializationService,
@@ -37,7 +40,8 @@ public class TicketSessionController {
             SeatMapService seatMapService,
             SessionPublicationService sessionPublicationService,
             SessionStopSaleService sessionStopSaleService,
-            TicketSessionService ticketSessionService
+            TicketSessionService ticketSessionService,
+            SentinelGuard sentinelGuard
         ) {
         this.seatInitializationService = seatInitializationService;
         this.seatQueryService = seatQueryService;
@@ -45,6 +49,7 @@ public class TicketSessionController {
         this.sessionPublicationService = sessionPublicationService;
         this.sessionStopSaleService = sessionStopSaleService;
         this.ticketSessionService = ticketSessionService;
+        this.sentinelGuard = sentinelGuard;
     }
 
     private void requirePositiveId(Long id) {
@@ -140,21 +145,23 @@ public class TicketSessionController {
             @PathVariable("id") Long sessionId,
             @RequestParam(name = "format", defaultValue = "json") String format) {
         requirePositiveId(sessionId);
-        if ("json".equals(format)) {
-            List<TicketSessionSeat> seats = seatQueryService.findPublicSeatsBySessionId(sessionId);
-            if (seats == null) {
-                throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
+        return sentinelGuard.execute(SentinelRuleConfig.RESOURCE_SEAT_MAP_READ, () -> {
+            if ("json".equals(format)) {
+                List<TicketSessionSeat> seats = seatQueryService.findPublicSeatsBySessionId(sessionId);
+                if (seats == null) {
+                    throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
+                }
+                return ResponseEntity.ok(toSeatResponses(seats));
             }
-            return ResponseEntity.ok(toSeatResponses(seats));
-        }
-        if ("compact".equals(format)) {
-            CompactSeatMapResponse compact = seatMapService.getCompactPublicSeatMap(sessionId);
-            if (compact == null) {
-                throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
+            if ("compact".equals(format)) {
+                CompactSeatMapResponse compact = seatMapService.getCompactPublicSeatMap(sessionId);
+                if (compact == null) {
+                    throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
+                }
+                return ResponseEntity.ok(compact);
             }
-            return ResponseEntity.ok(compact);
-        }
-        throw new IllegalArgumentException("不支持的座位图格式，仅允许 json 或 compact");
+            throw new IllegalArgumentException("不支持的座位图格式，仅允许 json 或 compact");
+        });
     }
 
     /** 管理员预热已发布或已停售场次的紧凑座位图布局（API-23）。 */

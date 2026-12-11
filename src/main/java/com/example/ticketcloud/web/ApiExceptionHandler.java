@@ -1,5 +1,8 @@
 package com.example.ticketcloud.web;
 
+import com.alibaba.csp.sentinel.slots.block.BlockException;
+import com.alibaba.csp.sentinel.slots.block.degrade.DegradeException;
+import com.alibaba.csp.sentinel.slots.block.flow.FlowException;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.exception.ResourceNotFoundException;
@@ -117,6 +120,16 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
                 .body(ApiErrorResponse.of("METHOD_NOT_ALLOWED", "不支持的请求方法", generateRequestId()));
+    }
+
+    @ExceptionHandler(DegradeException.class)
+    public ResponseEntity<ApiErrorResponse> handleSentinelDegrade(DegradeException ex) {
+        return buildResponse(ErrorCode.TEMPORARILY_UNAVAILABLE, "服务熔断降级中，请稍后重试", generateRequestId());
+    }
+
+    @ExceptionHandler({FlowException.class, BlockException.class})
+    public ResponseEntity<ApiErrorResponse> handleSentinelFlow(BlockException ex) {
+        return buildResponse(ErrorCode.RATE_LIMITED, "请求过于频繁，请稍后重试", generateRequestId());
     }
 
     @ExceptionHandler(Exception.class)

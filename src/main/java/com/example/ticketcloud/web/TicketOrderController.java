@@ -10,6 +10,8 @@ import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.exception.ResourceNotFoundException;
+import com.example.ticketcloud.common.resilience.SentinelGuard;
+import com.example.ticketcloud.common.resilience.SentinelRuleConfig;
 import com.example.ticketcloud.identity.model.AppUser;
 import com.example.ticketcloud.identity.service.UserQueryService;
 import com.example.ticketcloud.web.dto.CreateOrderRequest;
@@ -34,18 +36,21 @@ public class TicketOrderController {
     private final TicketOrderService ticketOrderService;
     private final OrderCancellationService orderCancellationService;
     private final OrderPaymentService orderPaymentService;
+    private final SentinelGuard sentinelGuard;
 
     public TicketOrderController(
             OrderPlacementService orderPlacementService,
             UserQueryService userQueryService,
             TicketOrderService ticketOrderService,
             OrderCancellationService orderCancellationService,
-            OrderPaymentService orderPaymentService) {
+            OrderPaymentService orderPaymentService,
+            SentinelGuard sentinelGuard) {
         this.orderPlacementService = orderPlacementService;
         this.userQueryService = userQueryService;
         this.ticketOrderService = ticketOrderService;
         this.orderCancellationService = orderCancellationService;
         this.orderPaymentService = orderPaymentService;
+        this.sentinelGuard = sentinelGuard;
     }
 
     /** 将订单转换为客户端使用的响应格式。 */
@@ -87,7 +92,10 @@ public class TicketOrderController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreateOrderRequest request) {
         AppUser user = requireUser(authentication);
-        OrderPlacementResult result = orderPlacementService.placeOrder(user.getId(), request, idempotencyKey);
+        OrderPlacementResult result = sentinelGuard.execute(
+                SentinelRuleConfig.RESOURCE_ORDER_PLACE,
+                () -> orderPlacementService.placeOrder(user.getId(), request, idempotencyKey)
+        );
         if (result == null) {
             throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
         }
