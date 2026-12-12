@@ -94,11 +94,34 @@
             <button id="refreshSeatsBtn" class="btn btn-sm" type="button">刷新座位</button>
           </div>
 
+          <div class="tabs" style="margin-bottom:12px;">
+            <button id="modeManualBtn" class="tab-btn active" type="button">手动选座</button>
+            <button id="modeAutoBtn" class="tab-btn" type="button">自动连座</button>
+          </div>
+
+          <div id="autoSelectPanel" class="hidden" style="margin-bottom:14px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-subtle);">
+            <div class="form-row-2">
+              <div class="field">
+                <label for="autoZoneSelect">选择区域</label>
+                <select id="autoZoneSelect"></select>
+              </div>
+              <div class="field">
+                <label for="autoCountSelect">连座张数（同排同段不跨过道）</label>
+                <select id="autoCountSelect">
+                  <option value="1">1 张</option>
+                  <option value="2" selected>2 张</option>
+                  <option value="3">3 张</option>
+                  <option value="4">4 张</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
           <div class="seat-legend">
             <span class="legend-item"><span class="legend-dot" style="background: var(--seat-available);"></span>可售</span>
             <span class="legend-item"><span class="legend-dot" style="background: var(--seat-selected);"></span>已选</span>
             <span class="legend-item"><span class="legend-dot" style="background: var(--seat-held);"></span>锁定中</span>
-            <span class="legend-item"><span class="legend-dot" style="background: var(--seat-sold);"></span>已售</span>
+            <span class="legend-item"><span class="legend-dot" style="background: var(--seat-sold);"></span>已售 / 不可售</span>
           </div>
 
           <div id="seatMapContainer"></div>

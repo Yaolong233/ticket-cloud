@@ -360,6 +360,20 @@
     }
   }
 
+  async function handlePreheatSession() {
+    const sessionId = $('psSessionId').value.trim();
+    if (!sessionId) {
+      showToast('请先填写场次 ID', 'error');
+      return;
+    }
+    try {
+      const { data } = await apiFetch(`/api/v1/admin/sessions/${sessionId}/preheat`, { method: 'POST' });
+      showToast(`场次 #${data.sessionId} 预热成功（layout v${data.layoutVersion}，共 ${data.seatCount} 座）`, 'success');
+    } catch (err) {
+      showToast(formatApiError(err), 'error');
+    }
+  }
+
   async function handleStopSaleSession() {
     const sessionId = $('psSessionId').value.trim();
     if (!sessionId) {
@@ -528,6 +542,7 @@
     $('createSessionForm').addEventListener('submit', handleCreateSession);
     $('patchSessionForm').addEventListener('submit', handlePatchSession);
     $('publishSessionBtn').addEventListener('click', handlePublishSession);
+    $('preheatSessionBtn').addEventListener('click', handlePreheatSession);
     $('stopSaleSessionBtn').addEventListener('click', handleStopSaleSession);
 
     $('generateSeatsBtn').addEventListener('click', () => handleGenerateSeats(false));

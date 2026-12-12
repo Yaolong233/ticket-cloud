@@ -36,11 +36,14 @@ class StaticResourcesHttpIT {
 
         mockMvc.perform(get("/app.js"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Idempotency-Key")));
+                .andExpect(content().string(containsString("Idempotency-Key")))
+                .andExpect(content().string(containsString("format=compact")))
+                .andExpect(content().string(containsString("autoSelect")));
 
         mockMvc.perform(get("/admin.js"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("/api/v1/admin/shows")));
+                .andExpect(content().string(containsString("/api/v1/admin/shows")))
+                .andExpect(content().string(containsString("/preheat")));
 
         mockMvc.perform(get("/app.css"))
                 .andExpect(status().isOk())

@@ -32,6 +32,8 @@
     currentSessions: [],
     currentSession: null,
     currentSeats: [],
+    seatMapMode: 'MANUAL', // 'MANUAL' | 'AUTO'
+    compactMeta: null,
     selectedSeatIds: new Set(),
     idempotencyKey: null,
     idempotencySignature: null,
@@ -367,9 +369,76 @@
 
   // ---------- 选座与幂等键管理 ----------
   function computeIntentSignature() {
-    if (!state.currentSession || state.selectedSeatIds.size === 0) return null;
+    if (!state.currentSession) return null;
+    if (state.seatMapMode === 'AUTO') {
+      const zoneCode = $('autoZoneSelect')?.value || '';
+      const count = $('autoCountSelect')?.value || '';
+      if (!zoneCode || !count) return null;
+      return `AUTO:${state.currentSession.id}:${zoneCode.toUpperCase()}:${count}`;
+    }
+    if (state.selectedSeatIds.size === 0) return null;
     const sorted = Array.from(state.selectedSeatIds).sort((a, b) => Number(a) - Number(b));
-    return `${state.currentSession.id}:${sorted.join(',')}`;
+    return `MANUAL:${state.currentSession.id}:${sorted.join(',')}`;
+  }
+
+  function switchSeatMode(mode) {
+    state.seatMapMode = mode;
+    const isAuto = mode === 'AUTO';
+    $('modeManualBtn').classList.toggle('active', !isAuto);
+    $('modeAutoBtn').classList.toggle('active', isAuto);
+    $('autoSelectPanel').classList.toggle('hidden', !isAuto);
+    syncIdempotencyKey();
+    updateCheckoutBar();
+  }
+
+  function decodeCompactSeats(compact) {
+    const binary = compact.availability ? atob(compact.availability) : '';
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return (compact.layout || []).map((item) => {
+      const offset = item.seatOffset;
+      const isAvailable = offset >= 0
+        && (offset >> 3) < bytes.length
+        && (((bytes[offset >> 3] >> (offset & 7)) & 1) === 1);
+      return {
+        ...item,
+        status: isAvailable ? 'AVAILABLE' : 'SOLD'
+      };
+    });
+  }
+
+  function populateAutoZones() {
+    const select = $('autoZoneSelect');
+    if (!select) return;
+    const prev = select.value;
+    const zoneMap = new Map();
+    for (const s of state.currentSeats) {
+      if (!zoneMap.has(s.zoneCode)) {
+        zoneMap.set(s.zoneCode, { code: s.zoneCode, name: s.zoneName, available: 0, total: 0 });
+      }
+      const z = zoneMap.get(s.zoneCode);
+      z.total++;
+      if (s.status === 'AVAILABLE') z.available++;
+    }
+    const zones = Array.from(zoneMap.values());
+    select.innerHTML = zones.map((z) => (
+      `<option value="${escapeHtml(z.code)}">${escapeHtml(z.code)} 区 · ${escapeHtml(z.name)}（可售 ${z.available}/${z.total}）</option>`
+    )).join('');
+    if (prev && zoneMap.has(prev)) {
+      select.value = prev;
+    }
+    const maxCount = Math.min(4, state.currentSession?.maxBuyLimit || 4);
+    const countSelect = $('autoCountSelect');
+    if (countSelect) {
+      Array.from(countSelect.options).forEach((opt) => {
+        opt.disabled = Number(opt.value) > maxCount;
+      });
+      if (Number(countSelect.value) > maxCount) {
+        countSelect.value = String(maxCount);
+      }
+    }
   }
 
   function syncIdempotencyKey() {
@@ -402,8 +471,29 @@
 
   async function loadSeats(sessionId) {
     try {
-      const { data } = await apiFetch(`/api/v1/sessions/${sessionId}/seats`);
-      state.currentSeats = data || [];
+      let seats;
+      try {
+        const { data } = await apiFetch(`/api/v1/sessions/${sessionId}/seats?format=compact`);
+        seats = decodeCompactSeats(data);
+        state.compactMeta = {
+          layoutVersion: data.layoutVersion,
+          seatCount: data.seatCount,
+          bitmapBytes: data.availability ? Math.floor((data.availability.length * 3) / 4) : 0
+        };
+      } catch (compactErr) {
+        if (compactErr.status === 409) {
+          const { data } = await apiFetch(`/api/v1/sessions/${sessionId}/seats?format=json`);
+          seats = data || [];
+          state.compactMeta = null;
+        } else {
+          throw compactErr;
+        }
+      }
+      state.currentSeats = seats;
+      if (state.currentSession && state.compactMeta) {
+        $('seatMapMeta').textContent = `状态：${state.currentSession.status} · 开演：${formatTime(state.currentSession.startTime)} · 限购 ${state.currentSession.maxBuyLimit} 张 · 紧凑位图 v${state.compactMeta.layoutVersion}（${state.compactMeta.seatCount} 座 / ${state.compactMeta.bitmapBytes} B）`;
+      }
+      populateAutoZones();
       // 自动剔除已不再可售的已选座位
       const availableIds = new Set(
         state.currentSeats.filter((s) => s.status === 'AVAILABLE').map((s) => s.id)
@@ -415,7 +505,7 @@
           changed = true;
         }
       }
-      if (changed) {
+      if (changed || state.seatMapMode === 'AUTO') {
         syncIdempotencyKey();
       }
       renderSeatMap();
@@ -499,10 +589,23 @@
   }
 
   function updateCheckoutBar() {
-    const selected = state.currentSeats.filter((s) => state.selectedSeatIds.has(s.id));
     const summaryEl = $('selectedSeatsSummary');
     const placeBtn = $('placeOrderBtn');
 
+    if (state.seatMapMode === 'AUTO') {
+      const zoneCode = $('autoZoneSelect')?.value || '';
+      const count = Number($('autoCountSelect')?.value || 0);
+      if (!zoneCode || count < 1) {
+        summaryEl.textContent = '请选择自动连座区域与张数';
+        placeBtn.disabled = true;
+        return;
+      }
+      summaryEl.innerHTML = `自动连座：<strong>${escapeHtml(zoneCode)} 区</strong> · 连续 <strong>${count}</strong> 张（同排同段不跨过道）`;
+      placeBtn.disabled = !state.currentSession || state.currentSession.status !== 'PUBLISHED';
+      return;
+    }
+
+    const selected = state.currentSeats.filter((s) => state.selectedSeatIds.has(s.id));
     if (!selected.length) {
       summaryEl.textContent = '未选择座位';
       placeBtn.disabled = true;
@@ -520,12 +623,27 @@
       showToast('请先登录后再下单', 'error');
       return;
     }
-    if (!state.currentSession || state.selectedSeatIds.size === 0) {
+    if (!state.currentSession) {
+      return;
+    }
+    if (state.seatMapMode === 'MANUAL' && state.selectedSeatIds.size === 0) {
       return;
     }
 
     syncIdempotencyKey();
-    const seatIds = Array.from(state.selectedSeatIds);
+    const body = state.seatMapMode === 'AUTO'
+      ? {
+          sessionId: state.currentSession.id,
+          autoSelect: {
+            zoneCode: $('autoZoneSelect').value,
+            count: Number($('autoCountSelect').value)
+          }
+        }
+      : {
+          sessionId: state.currentSession.id,
+          seatIds: Array.from(state.selectedSeatIds)
+        };
+
     const btn = $('placeOrderBtn');
     btn.disabled = true;
 
@@ -533,10 +651,7 @@
       const { status, data } = await apiFetch('/api/v1/orders', {
         method: 'POST',
         headers: { 'Idempotency-Key': state.idempotencyKey },
-        body: {
-          sessionId: state.currentSession.id,
-          seatIds
-        }
+        body
       });
 
       showToast(status === 201 ? '下单成功，请在倒计时内完成支付' : '已命中原订单（幂等重试）', 'success');
@@ -551,7 +666,6 @@
         state.idempotencyKey = generateUuid();
         $('idempotencyKeyDisplay').textContent = state.idempotencyKey;
       }
-      // 网络失败或可重试错误时保留当前 idempotencyKey 供重试复用
     } finally {
       updateCheckoutBar();
     }
@@ -775,6 +889,16 @@
 
     $('refreshSeatsBtn').addEventListener('click', () => {
       if (state.currentSession) loadSeats(state.currentSession.id);
+    });
+    $('modeManualBtn').addEventListener('click', () => switchSeatMode('MANUAL'));
+    $('modeAutoBtn').addEventListener('click', () => switchSeatMode('AUTO'));
+    $('autoZoneSelect').addEventListener('change', () => {
+      syncIdempotencyKey();
+      updateCheckoutBar();
+    });
+    $('autoCountSelect').addEventListener('change', () => {
+      syncIdempotencyKey();
+      updateCheckoutBar();
     });
     $('clearSelectionBtn').addEventListener('click', () => {
       resetSelection();
