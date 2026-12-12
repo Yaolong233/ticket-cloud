@@ -113,4 +113,9 @@ public class TicketOrderService {
     public List<TicketOrder> findPageForAdmin(Long sessionId , String status , int offset , int limit){
         return ticketOrderMapper.findPageForAdmin(sessionId, status, offset, limit);
     }
+
+    /** 查询指定订单关联的全部座位编号。 */
+    public List<Long> findSeatIdsByOrderId(Long orderId) {
+        return ticketOrderItemMapper.findSeatIdsByOrderId(orderId);
+    }
 }

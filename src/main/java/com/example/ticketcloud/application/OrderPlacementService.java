@@ -4,6 +4,7 @@ import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
+import com.example.ticketcloud.inventory.cache.RedisInventoryPreDeductService;
 import com.example.ticketcloud.web.dto.CreateOrderRequest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -20,14 +21,17 @@ public class OrderPlacementService {
     private final OrderRequestNormalizer orderRequestNormalizer;
     private final TicketOrderService ticketOrderService;
     private final OrderCreationService orderCreationService;
+    private final RedisInventoryPreDeductService redisInventoryPreDeductService;
 
     public OrderPlacementService(
             OrderRequestNormalizer orderRequestNormalizer,
             TicketOrderService ticketOrderService,
-            OrderCreationService orderCreationService) {
+            OrderCreationService orderCreationService,
+            RedisInventoryPreDeductService redisInventoryPreDeductService) {
         this.orderRequestNormalizer = orderRequestNormalizer;
         this.ticketOrderService = ticketOrderService;
         this.orderCreationService = orderCreationService;
+        this.redisInventoryPreDeductService = redisInventoryPreDeductService;
     }
 
     /** 统一入口：校验手动选座与自动连座二选一并分发下单。 */
@@ -59,8 +63,27 @@ public class OrderPlacementService {
                 userId,
                 normalizedKey,
                 requestHash,
-                () -> orderCreationService.createManualOrder(
-                        userId, normalizedSessionId, normalizedSeatIds, normalizedKey, requestHash)
+                () -> {
+                    RedisInventoryPreDeductService.PreDeductOutcome outcome =
+                            redisInventoryPreDeductService.tryPreDeductManual(
+                                    normalizedSessionId, userId, normalizedSeatIds);
+                    try {
+                        OrderPlacementResult result = orderCreationService.createManualOrder(
+                                userId, normalizedSessionId, normalizedSeatIds, normalizedKey, requestHash);
+                        if (outcome == RedisInventoryPreDeductService.PreDeductOutcome.DEDUCTED
+                                && (result == null || !result.created())) {
+                            redisInventoryPreDeductService.rollbackPreDeduct(
+                                    normalizedSessionId, userId, normalizedSeatIds);
+                        }
+                        return result;
+                    } catch (RuntimeException ex) {
+                        if (outcome == RedisInventoryPreDeductService.PreDeductOutcome.DEDUCTED) {
+                            redisInventoryPreDeductService.rollbackPreDeduct(
+                                    normalizedSessionId, userId, normalizedSeatIds);
+                        }
+                        throw ex;
+                    }
+                }
         );
     }
 

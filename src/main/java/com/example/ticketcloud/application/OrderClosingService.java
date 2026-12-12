@@ -4,6 +4,7 @@ import com.example.ticketcloud.booking.model.TicketOrder;
 import com.example.ticketcloud.booking.model.TicketUserQuota;
 import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.booking.service.TicketUserQuotaService;
+import com.example.ticketcloud.inventory.cache.RedisInventoryPreDeductService;
 import com.example.ticketcloud.inventory.cache.RedisSeatMapCache;
 import com.example.ticketcloud.inventory.service.TicketSessionSeatService;
 import org.jspecify.annotations.NonNull;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class OrderClosingService {
@@ -19,24 +21,29 @@ public class OrderClosingService {
     private final TicketSessionSeatService ticketSessionSeatService;
     private final TicketUserQuotaService ticketUserQuotaService;
     private final RedisSeatMapCache redisSeatMapCache;
+    private final RedisInventoryPreDeductService redisInventoryPreDeductService;
 
     OrderClosingService(
             TicketOrderService ticketOrderService,
             TicketSessionSeatService ticketSessionSeatService,
             TicketUserQuotaService ticketUserQuotaService,
-            RedisSeatMapCache redisSeatMapCache) {
+            RedisSeatMapCache redisSeatMapCache,
+            RedisInventoryPreDeductService redisInventoryPreDeductService) {
         this.ticketOrderService = ticketOrderService;
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.ticketUserQuotaService = ticketUserQuotaService;
         this.redisSeatMapCache = redisSeatMapCache;
+        this.redisInventoryPreDeductService = redisInventoryPreDeductService;
     }
     @Transactional(propagation = Propagation.MANDATORY)
     public void closePendingOrderInTransaction(@NonNull TicketOrder order, String targetStatus, LocalDateTime closedAt){
+        List<Long> seatIds = ticketOrderService.findSeatIdsByOrderId(order.getId());
         ticketOrderService.closePendingOrder(order.getId() , targetStatus , closedAt);
         ticketSessionSeatService.releaseHeldSeatsByOrder(order.getSessionId(), order.getId(), order.getSeatCount());
         ticketUserQuotaService.releaseQuota(order.getUserId(),  order.getSessionId() , order.getSeatCount());
         order.setStatus(targetStatus);
         order.setClosedAt(closedAt);
         redisSeatMapCache.evictAvailabilityAfterCommit(order.getSessionId());
+        redisInventoryPreDeductService.rollbackPreDeductAfterCommit(order.getSessionId(), order.getUserId(), seatIds);
     }
 }

@@ -7,6 +7,7 @@ import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.resilience.SentinelGuard;
 import com.example.ticketcloud.common.resilience.SentinelRuleConfig;
 import com.example.ticketcloud.common.service.DatabaseTimeService;
+import com.example.ticketcloud.inventory.cache.RedisInventoryPreDeductService;
 import com.example.ticketcloud.inventory.cache.RedisSeatMapCache;
 import com.example.ticketcloud.inventory.cache.RedissonClientHolder;
 import com.example.ticketcloud.inventory.model.TicketSessionSeat;
@@ -43,6 +44,7 @@ public class SeatMapService {
     private final TicketSessionSeatService ticketSessionSeatService;
     private final DatabaseTimeService databaseTimeService;
     private final RedisSeatMapCache redisSeatMapCache;
+    private final RedisInventoryPreDeductService redisInventoryPreDeductService;
     private final RedissonClientHolder redissonClientHolder;
     private final SentinelGuard sentinelGuard;
 
@@ -58,6 +60,7 @@ public class SeatMapService {
             TicketSessionSeatService ticketSessionSeatService,
             DatabaseTimeService databaseTimeService,
             RedisSeatMapCache redisSeatMapCache,
+            RedisInventoryPreDeductService redisInventoryPreDeductService,
             RedissonClientHolder redissonClientHolder,
             SentinelGuard sentinelGuard,
             @Value("${ticket.seat-map.fallback.per-session-permits:4}") int perSessionPermits,
@@ -68,6 +71,7 @@ public class SeatMapService {
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.databaseTimeService = databaseTimeService;
         this.redisSeatMapCache = redisSeatMapCache;
+        this.redisInventoryPreDeductService = redisInventoryPreDeductService;
         this.redissonClientHolder = redissonClientHolder;
         this.sentinelGuard = sentinelGuard;
         this.perSessionPermits = Math.max(1, perSessionPermits);
@@ -82,7 +86,7 @@ public class SeatMapService {
             TicketSessionSeatService ticketSessionSeatService,
             DatabaseTimeService databaseTimeService) {
         this(seatQueryService, ticketSessionService, ticketSessionSeatService, databaseTimeService,
-                null, null, null, 4, 32, 200L);
+                null, null, null, null, 4, 32, 200L);
     }
 
     /** 将按 seat_offset 升序排列的座位列表编码为低位优先（LSB-first）Base64 可售位图。 */
@@ -121,7 +125,7 @@ public class SeatMapService {
         return rebuildWithBoundedFallback(sessionId);
     }
 
-    /** 校验并预热已发布或已停售场次的座位布局到 Redis（API-23）。 */
+    /** 校验并预热已发布或已停售场次的座位布局与热门预扣库存到 Redis（API-23）。 */
     public PreheatSessionResponse preheatSession(Long sessionId) {
         TicketSession session = ticketSessionService.findById(sessionId);
         if (session == null) {
@@ -130,11 +134,19 @@ public class SeatMapService {
         if (!"PUBLISHED".equals(session.getStatus()) && !"STOPPED".equals(session.getStatus())) {
             throw new BusinessConflictException("仅已发布或已停售场次允许预热", ErrorCode.STATE_CONFLICT);
         }
-        CompactSeatMapResponse snapshot = loadSnapshotFromDatabase(sessionId);
+        List<TicketSessionSeat> seats = ticketSessionSeatService.findBySessionId(sessionId);
+        Instant asOf = databaseTimeService.currentUtcTime().toInstant(ZoneOffset.UTC);
+        String availability = encodeAvailabilityBitmap(seats);
+        CompactSeatMapResponse snapshot = new CompactSeatMapResponse(
+                LAYOUT_VERSION, seats.size(), asOf, availability, toLayoutItems(seats));
+
         if (redisSeatMapCache != null && redisSeatMapCache.isCacheEnabled()) {
             boolean written = redisSeatMapCache.putSnapshot(sessionId, snapshot);
             if (!written) {
                 throw new BusinessConflictException("缓存服务暂不可用", ErrorCode.CACHE_UNAVAILABLE);
+            }
+            if (redisInventoryPreDeductService != null) {
+                redisInventoryPreDeductService.preheatStock(session, seats);
             }
         }
         return new PreheatSessionResponse(sessionId.toString(), LAYOUT_VERSION, snapshot.seatCount());
