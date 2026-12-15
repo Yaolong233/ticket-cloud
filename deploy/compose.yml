@@ -7,6 +7,10 @@ services:
       - --default-time-zone=+00:00
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --server-id=1
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-ticket_cloud}
@@ -37,6 +41,23 @@ services:
     networks:
       - ticket_net
 
+  canal-server:
+    image: canal/canal-server:v1.1.8
+    container_name: ticket-cloud-canal
+    restart: unless-stopped
+    environment:
+      canal.destinations: example
+      canal.instance.master.address: mysql:3306
+      canal.instance.dbUsername: root
+      canal.instance.dbPassword: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      canal.instance.connectionCharset: UTF-8
+      canal.instance.filter.regex: ticket_cloud\\.event_outbox
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - ticket_net
+
   app:
     image: ticket-cloud:${APP_IMAGE_TAG:-m1}
     build:
@@ -51,6 +72,9 @@ services:
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:?TICKET_DB_PASSWORD is required}
       TICKET_REDIS_HOST: ${TICKET_REDIS_HOST:-redis}
       TICKET_REDIS_PORT: ${TICKET_REDIS_PORT:-6379}
+      TICKET_CANAL_HOST: ${TICKET_CANAL_HOST:-canal-server}
+      TICKET_CANAL_PORT: ${TICKET_CANAL_PORT:-11111}
+      TICKET_MESSAGING_CANAL_ENABLED: ${TICKET_MESSAGING_CANAL_ENABLED:-true}
     depends_on:
       mysql:
         condition: service_healthy

@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /** 读写数据库候补申请表 ticket_waitlist。 */
@@ -101,4 +102,30 @@ public interface TicketWaitlistMapper {
             @Param("userId") Long userId,
             @Param("offset") int offset,
             @Param("limit") int limit);
+
+    /** 按申请顺序查询某场次下等待撮合的候补 ID（命中 idx_waitlist_match）。 */
+    @Select("""
+            SELECT id FROM ticket_waitlist
+            WHERE session_id = #{sessionId} AND status = 'WAITING'
+            ORDER BY created_at ASC, id ASC
+            LIMIT #{limit}
+            """)
+    List<Long> findWaitingIdsBySession(@Param("sessionId") Long sessionId, @Param("limit") int limit);
+
+    /** 查询已到期的 WAITING 候补 ID（命中 idx_waitlist_expiry）。 */
+    @Select("""
+            SELECT id FROM ticket_waitlist
+            WHERE status = 'WAITING' AND expire_time <= #{now}
+            ORDER BY expire_time ASC, id ASC
+            LIMIT #{limit}
+            """)
+    List<Long> findExpiredWaitingIds(@Param("now") LocalDateTime now, @Param("limit") int limit);
+
+    /** 查询当前存在 WAITING 候补的活跃场次 ID（供定时兜底扫描）。 */
+    @Select("""
+            SELECT DISTINCT session_id FROM ticket_waitlist
+            WHERE status = 'WAITING'
+            LIMIT #{limit}
+            """)
+    List<Long> findActiveWaitingSessionIds(@Param("limit") int limit);
 }
