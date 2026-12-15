@@ -747,3 +747,70 @@
 #### ✅ 验收标准 Checklist（DoD）
 - [ ] 从空库执行 `001~010` 迁移并启动全套容器后，手动下单、自动连座、紧凑位图缓存、到期关单、候补自动兑现全链路测试通过。
 - [ ] `README.md` 完整呈现系统架构、技术亮点与压测数据，可直接放上实习简历。
+
+---
+
+## M3+ · 大厂级高并发进阶强化（TASK-26 ~ TASK-28）
+
+### [TASK-26] 接入 Caffeine 本地缓存构建三级座位图缓存（防 Redis 热 Key）
+
+- **估算**：1 天
+- **前置依赖**：TASK-16
+- **任务目标**：在 `SeatMapService` 前增加一层极短 TTL（默认 1 秒）的 **Caffeine JVM 本地缓存**，形成 `Caffeine 本地缓存 (1s) → Redis (3s/24h) → MySQL` 三级缓存架构，把顶流场次十万级并发刷新座位图的热 Key 压力消化在应用内存层，防止单节点 Redis 网卡被打满。
+
+#### 📦 交付物清单（新建 / 修改文件）
+1. **[修改已有]** `pom.xml` & `src/main/resources/application.properties`
+   - 引入 `com.github.ben-manes.caffeine:caffeine`；新增配置 `ticket.seat-map.local-cache.enabled=true`、`ticket.seat-map.local-cache.ttl-ms=1000`、`ticket.seat-map.local-cache.max-size=500`。
+2. **[新建类]** `src/main/java/com/example/ticketcloud/inventory/cache/LocalSeatMapCache.java`
+   - 维护有界 Caffeine 缓存（按 `sessionId` 缓存 `CompactSeatMapResponse`，写入 1s 自动过期），提供 `get`、`put`、`invalidate(sessionId)`（在 `afterCommit` 失效 Redis 时同步清理本机缓存）。
+3. **[修改已有]** `SeatMapService.java` & `RedisSeatMapCache.java`
+   - 读路径升级为 `LocalSeatMapCache → RedisSeatMapCache → 受控回源 MySQL`；库存变更 `afterCommit` 同时失效本地缓存与 Redis 动态位图。
+4. **[新建测试]** `src/test/java/com/example/ticketcloud/application/LocalSeatMapCacheIT.java`
+
+#### ✅ 验收标准 Checklist（DoD）
+- [ ] 1 秒内高频重复查询同一场次紧凑座位图，直接命中 Caffeine 本地内存，不触发 Redis 与 MySQL 请求。
+- [ ] 下单或取消提交后，本机本地缓存与 Redis 同步失效，后续查询立即反映最新位图。
+
+---
+
+### [TASK-27] 应用无状态化与多实例分布式调度改造
+
+- **估算**：1.5 天
+- **前置依赖**：TASK-16, TASK-21, TASK-23
+- **任务目标**：解除单机内存会话与单机定时扫描限制，支持 Nginx 后挂载多台无状态 `app` 实例水平扩容：
+  1. 引入 **Spring Session + Redis**，登录会话跨实例共享，任意节点重启不掉登录；
+  2. 为 `OrderExpiryJob`、`WaitlistScanJob`、`OutboxPublisher` 接入 **Redisson 分布式锁**（Redis 不可用时平滑退化本地执行），避免多实例重复抢扫同一批任务。
+
+#### 📦 交付物清单（新建 / 修改文件）
+1. **[修改已有]** `pom.xml` & `src/main/resources/application-prod.properties` & `deploy/compose.yml`
+   - 引入 `spring-session-data-redis`，在 `prod` Profile 下启用 Redis 会话存储（开发环境默认保持无外部强依赖便于本地单测）。
+2. **[新建类]** `src/main/java/com/example/ticketcloud/common/resilience/DistributedJobLock.java`
+   - 封装基于 Redisson `tryLock(0, leaseSeconds, TimeUnit.SECONDS)` 的非阻塞分布式任务锁（`runWithLock(lockKey, leaseSeconds, runnable)`），同一周期内多实例只允许一个节点执行扫描。
+3. **[修改已有]** `OrderExpiryJob.java`、`WaitlistScanJob.java`、`OutboxPublisher.java`
+   - 定时扫描入口接入 `DistributedJobLock`。
+4. **[新建测试]** `src/test/java/com/example/ticketcloud/common/DistributedJobLockTest.java`
+
+#### ✅ 验收标准 Checklist（DoD）
+- [ ] 多实例并发触发同一批扫描任务时，仅抢到分布式锁的实例执行扫描，其余实例安全跳过。
+- [ ] `prod` Profile 配置启用 Redis 共享会话，Nginx 轮询转发多实例时会话与 CSRF 状态完全一致。
+
+---
+
+### [TASK-28] 接入热门场次 MQ 异步建单削峰（202 排队 + 平稳落库）
+
+- **估算**：2 天
+- **前置依赖**：TASK-16C, TASK-24
+- **任务目标**：在 `TASK-16C`（Redis + Lua 原子预扣）基础上，为热门秒杀场次引入 **RocketMQ 异步建单削峰** 模式：Lua 预扣成功后立即向 RocketMQ 投递建单消息并向前端返回 `202 Accepted`（含 `orderToken` / `idempotencyKey`），消费者按 MySQL 可承受的恒定并发速率平稳执行 `OrderCreationService` 落库；若落库异常则自动执行 Lua 回滚预扣，前端通过轮询订单状态获取最终成单结果。
+
+#### 📦 交付物清单（新建 / 修改文件）
+1. **[新建类]**
+   - `src/main/java/com/example/ticketcloud/messaging/AsyncOrderProducer.java`（向 Topic `ticket-async-order-v1` 发送预扣通过的建单消息）
+   - `src/main/java/com/example/ticketcloud/messaging/AsyncOrderConsumer.java`（受控并发消费，调用 `OrderCreationService` 落库；失败则调用 `RedisInventoryPreDeductService.rollbackPreDeduct` 补偿）
+   - `src/main/java/com/example/ticketcloud/web/dto/OrderAcceptedResponse.java`（202 排队响应：`status = "QUEUED"`、`idempotencyKey`）
+2. **[修改已有]** `OrderPlacementService.java`、`TicketOrderController.java`、`src/main/resources/application.properties`
+   - 新增开关 `ticket.order.async-queue.enabled`（默认 `false` 保持同步 201/200，热门秒杀模式开启后已预热场次返回 `202 Accepted`），并提供按 `Idempotency-Key` 查询排队结果接口 `GET /api/v1/orders/by-idempotency-key/{key}`。
+3. **[新建测试]** `src/test/java/com/example/ticketcloud/messaging/AsyncOrderQueueIT.java`
+
+#### ✅ 验收标准 Checklist（DoD）
+- [ ] 开启异步削峰后，热门场次下单在 Lua 预扣通过后立即返回 `202 Accepted`，消费者异步完成 MySQL 落库后可通过幂等键查到完整订单。
+- [ ] 消费者重复消费同一条建单消息时由 `UK(user_id, idempotency_key)` 保证幂等不重复建单；落库失败时自动回滚 Redis 预扣库存。
