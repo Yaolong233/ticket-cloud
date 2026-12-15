@@ -16,11 +16,16 @@ import com.example.ticketcloud.inventory.model.TicketSessionSeat;
 import com.example.ticketcloud.inventory.service.ContiguousSeatSelector;
 import com.example.ticketcloud.inventory.service.TicketSessionSeatService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 
@@ -139,6 +144,31 @@ public class OrderCreationService {
         }
 
         return persistOrderAndHoldSeats(session, userId, lockedSeats, idempotencyKey, requestHash, now);
+    }
+
+    /** 在候补撮合的外层事务内复用建单流程，内部幂等键固定为 wait:{waitlistId}。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TicketOrder createOrderForWaitlistInTransaction(
+            TicketSession session,
+            Long userId,
+            List<TicketSessionSeat> lockedSeats,
+            Long waitlistId,
+            LocalDateTime now) {
+        String internalKey = "wait:" + waitlistId;
+        String requestHash = sha256Hex("mode=WAITLIST_FULFILL&waitlistId=" + waitlistId + "&sessionId=" + session.getId());
+        ticketUserQuotaService.holdQuota(userId, session.getId(), lockedSeats.size(), session.getMaxBuyLimit());
+        OrderPlacementResult result = persistOrderAndHoldSeats(session, userId, lockedSeats, internalKey, requestHash, now);
+        return result.order();
+    }
+
+    private String sha256Hex(String content) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(content.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("无法生成内部建单摘要", e);
+        }
     }
 
     private OrderPlacementResult checkExistingIdempotentOrder(

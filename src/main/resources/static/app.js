@@ -17,6 +17,8 @@
     QUOTA_EXCEEDED: '超过当前场次每人限购数量',
     ORDER_EXPIRED: '订单已过期，座位已释放',
     STATE_CONFLICT: '当前状态不允许此操作',
+    WAITLIST_NOT_FOUND: '候补记录不存在',
+    WAITLIST_ALREADY_ACTIVE: '该场次此区域已有进行中的候补申请',
     RATE_LIMITED: '请求过于频繁，请稍后重试',
     TEMPORARILY_UNAVAILABLE: '服务繁忙，请稍后重试',
     INTERNAL_ERROR: '系统内部错误，请稍后重试'
@@ -198,6 +200,7 @@
       authCard.classList.remove('hidden');
       $('ordersContainer').innerHTML = '<div class="muted">登录后查看本人订单</div>';
       $('ordersPagination').classList.add('hidden');
+      $('waitlistsContainer').innerHTML = '<div class="muted">登录后查看本人候补记录</div>';
       clearActiveOrder();
     }
     updateCheckoutBar();
@@ -212,7 +215,7 @@
     }
     renderAuthState();
     if (state.user) {
-      await loadMyOrders(1);
+      await Promise.all([loadMyOrders(1), loadMyWaitlists()]);
     }
   }
 
@@ -909,6 +912,101 @@
     $('refreshOrdersBtn').addEventListener('click', () => loadMyOrders(state.ordersPage));
     $('ordersPrevBtn').addEventListener('click', () => loadMyOrders(state.ordersPage - 1));
     $('ordersNextBtn').addEventListener('click', () => loadMyOrders(state.ordersPage + 1));
+
+    $('submitWaitlistBtn').addEventListener('click', handleSubmitWaitlist);
+    $('refreshWaitlistsBtn').addEventListener('click', () => loadMyWaitlists());
+  }
+
+  // ---------- 候补申请与列表 ----------
+  async function handleSubmitWaitlist() {
+    if (!state.user) {
+      showToast('请先登录后再提交候补', 'error');
+      return;
+    }
+    if (!state.currentSession) {
+      showToast('请先选择场次', 'error');
+      return;
+    }
+    const zoneCode = $('autoZoneSelect')?.value || '';
+    const count = Math.min(2, Math.max(1, Number($('autoCountSelect')?.value || 1)));
+    if (!zoneCode) {
+      showToast('请选择候补区域', 'error');
+      return;
+    }
+    try {
+      const { status, data } = await apiFetch('/api/v1/waitlists', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': generateUuid() },
+        body: {
+          sessionId: state.currentSession.id,
+          zoneCode,
+          needCount: count
+        }
+      });
+      showToast(status === 201 ? `候补申请 #${data.id} 已提交（${data.zoneCode} 区 ${data.needCount} 张）` : '已命中原候补申请', 'success');
+      await loadMyWaitlists();
+    } catch (err) {
+      showToast(formatApiError(err), 'error');
+    }
+  }
+
+  async function loadMyWaitlists() {
+    if (!state.user) return;
+    try {
+      const { data } = await apiFetch('/api/v1/waitlists?page=1&size=20');
+      const items = data.items || [];
+      const container = $('waitlistsContainer');
+      if (!items.length) {
+        container.innerHTML = '<div class="muted">暂无候补记录</div>';
+        return;
+      }
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>候补号</th>
+              <th>场次 / 区域</th>
+              <th>张数</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map((w) => `
+              <tr>
+                <td class="mono">#${escapeHtml(w.id)}</td>
+                <td>场次 #${escapeHtml(w.sessionId)} · <strong>${escapeHtml(w.zoneCode)} 区</strong></td>
+                <td>${w.needCount}</td>
+                <td>
+                  <span class="badge badge-${w.status === 'FULFILLED' ? 'paid' : w.status === 'WAITING' ? 'pending_payment' : 'cancelled'}">${escapeHtml(w.status)}</span>
+                  ${w.terminalReason ? `<div class="muted">${escapeHtml(w.terminalReason)}</div>` : ''}
+                </td>
+                <td>
+                  ${w.status === 'WAITING' ? `<button class="btn btn-danger btn-sm cancel-waitlist-btn" type="button" data-wl-id="${escapeHtml(w.id)}">撤销</button>` : ''}
+                  ${w.fulfilledOrderId ? `<button class="btn btn-success btn-sm goto-wl-order-btn" type="button" data-order-id="${escapeHtml(w.fulfilledOrderId)}">查看订单 #${escapeHtml(w.fulfilledOrderId)}</button>` : ''}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+      container.querySelectorAll('.cancel-waitlist-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/api/v1/waitlists/${btn.dataset.wlId}/cancel`, { method: 'POST' });
+            showToast('候补已撤销', 'success');
+            await loadMyWaitlists();
+          } catch (err) {
+            showToast(formatApiError(err), 'error');
+          }
+        });
+      });
+      container.querySelectorAll('.goto-wl-order-btn').forEach((btn) => {
+        btn.addEventListener('click', () => refreshOrderDetail(btn.dataset.orderId));
+      });
+    } catch (err) {
+      $('waitlistsContainer').innerHTML = `<div class="muted">${escapeHtml(formatApiError(err))}</div>`;
+    }
   }
 
   async function init() {

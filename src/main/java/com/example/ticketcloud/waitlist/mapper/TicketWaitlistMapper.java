@@ -76,6 +76,23 @@ public interface TicketWaitlistMapper {
             """)
     int cancelWaiting(@Param("id") Long id, @Param("terminalReason") String terminalReason);
 
+    @Update("""
+            UPDATE ticket_waitlist
+            SET status = #{status}, terminal_reason = #{terminalReason}
+            WHERE id = #{id} AND status = 'WAITING'
+            """)
+    int markTerminal(
+            @Param("id") Long id,
+            @Param("status") String status,
+            @Param("terminalReason") String terminalReason);
+
+    @Update("""
+            UPDATE ticket_waitlist
+            SET status = 'FULFILLED', fulfilled_order_id = #{orderId}, terminal_reason = NULL
+            WHERE id = #{id} AND status = 'WAITING' AND fulfilled_order_id IS NULL
+            """)
+    int markFulfilled(@Param("id") Long id, @Param("orderId") Long orderId);
+
     @Select("SELECT COUNT(*) FROM ticket_waitlist WHERE user_id = #{userId}")
     long countByUserId(@Param("userId") Long userId);
 

@@ -58,6 +58,17 @@ public class TicketUserQuotaService {
         }
     }
 
+    /** 原子初始化并加行锁返回用户在指定场次的额度记录（供候补撮合区分永久/暂时超限）。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TicketUserQuota ensureAndLockQuota(Long userId, Long sessionId) {
+        ticketUserQuotaMapper.ensureUserQuotaExist(userId, sessionId);
+        TicketUserQuota quota = ticketUserQuotaMapper.findByUserIdAndSessionIdForUpdate(userId, sessionId);
+        if (quota == null) {
+            throw new IllegalStateException("用户额度记录初始化失败");
+        }
+        return quota;
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public void moveHeldQuotaToPaid(Long userId, Long sessionId, int count) {
         if (sessionId == null || userId == null || count <= 0) {

@@ -115,6 +115,10 @@
                 </select>
               </div>
             </div>
+            <div style="margin-top:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span class="muted">余票不足时可提交候补（1~2 张）；队首暂无法满足时不阻塞后续申请，兑现后自动生成待支付订单。</span>
+              <button id="submitWaitlistBtn" class="btn btn-sm" type="button">提交该区域候补（1~2 张）</button>
+            </div>
           </div>
 
           <div class="seat-legend">
@@ -154,6 +158,16 @@
             <button id="ordersPrevBtn" class="btn btn-sm" type="button">上一页</button>
             <span id="ordersPageInfo">第 1 页</span>
             <button id="ordersNextBtn" class="btn btn-sm" type="button">下一页</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">我的候补</h2>
+            <button id="refreshWaitlistsBtn" class="btn btn-sm" type="button">刷新候补</button>
+          </div>
+          <div id="waitlistsContainer">
+            <div class="muted">登录后查看本人候补记录</div>
           </div>
         </section>
       </div>
