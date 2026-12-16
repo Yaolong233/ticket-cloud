@@ -59,7 +59,7 @@ services:
       - ticket_net
 
   app:
-    image: ticket-cloud:${APP_IMAGE_TAG:-m1}
+    image: ticket-cloud:${APP_IMAGE_TAG:-m3}
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -75,6 +75,8 @@ services:
       TICKET_CANAL_HOST: ${TICKET_CANAL_HOST:-canal-server}
       TICKET_CANAL_PORT: ${TICKET_CANAL_PORT:-11111}
       TICKET_MESSAGING_CANAL_ENABLED: ${TICKET_MESSAGING_CANAL_ENABLED:-true}
+      TICKET_MESSAGING_ROCKETMQ_ENABLED: ${TICKET_MESSAGING_ROCKETMQ_ENABLED:-false}
+      TICKET_MESSAGING_ROCKETMQ_ENDPOINTS: ${TICKET_MESSAGING_ROCKETMQ_ENDPOINTS:-rocketmq-proxy:8081}
     depends_on:
       mysql:
         condition: service_healthy

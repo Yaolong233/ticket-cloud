@@ -1,6 +1,6 @@
-# Ticket Cloud · M1 部署与运维恢复手册
+# Ticket Cloud · 部署与运维恢复手册（M1 ~ M3）
 
-本文档覆盖 **M1 里程碑（TASK-12）** 的容器化部署、数据库迁移、备份恢复、数据对账、冒烟验收以及应用版本回退操作。
+本文档覆盖 **M1 ~ M3 全量里程碑（TASK-12 ~ TASK-25）** 的容器化部署、数据库 `001~010` 迁移、备份恢复、数据对账、冒烟验收、Outbox 失败事件重放以及应用版本回退操作。
 
 ---
 
@@ -28,7 +28,7 @@ cd deploy
 docker compose --env-file .env up -d --build
 ```
 
-空数据卷启动时，MySQL 8.4 会按文件名顺序自动执行 `sql/001_create_ticket_show.sql` 至 `sql/008_trade_query_indexes.sql` 完成建表与索引初始化。
+空数据卷启动时，MySQL 8.4 会按文件名顺序自动执行 `sql/001_create_ticket_show.sql` 至 `sql/010_create_event_outbox.sql` 完成全量建表与索引初始化。
 
 ### 1.3 检查服务健康状态
 
@@ -139,6 +139,19 @@ WHERE q.held_count <> COALESCE((
     SELECT SUM(o.seat_count) FROM ticket_order o
     WHERE o.user_id = q.user_id AND o.session_id = q.session_id AND o.status = 'PAID'
 ), 0);
+
+-- 5) 校验候补兑现记录必有关联订单且处于合法状态（M3）
+SELECT w.id AS waitlist_id, w.status, w.fulfilled_order_id, o.id AS actual_order_id
+FROM ticket_waitlist w
+LEFT JOIN ticket_order o ON o.id = w.fulfilled_order_id
+WHERE (w.status = 'FULFILLED' AND (w.fulfilled_order_id IS NULL OR o.id IS NULL))
+   OR (w.status <> 'FULFILLED' AND w.fulfilled_order_id IS NOT NULL);
+
+-- 6) 检查是否存在长时间积压的 PENDING 或 FAILED Outbox 事件（M3）
+SELECT id, event_id, event_type, status, attempt_count, next_attempt_at
+FROM event_outbox
+WHERE status = 'FAILED'
+   OR (status = 'PENDING' AND created_at < UTC_TIMESTAMP(6) - INTERVAL 5 MINUTE);
 ```
 
 ---
