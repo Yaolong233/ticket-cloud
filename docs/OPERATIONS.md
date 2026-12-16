@@ -171,3 +171,24 @@ docker compose logs --tail=100 app
 ```
 
 回退完成后重新执行 §4 数据对账 SQL，确认交易不变量完好。
+
+---
+
+## 7. M3 Outbox 失败事件排查与手工重放（TASK-24）
+
+当 RocketMQ 长时间不可用导致 `event_outbox` 记录超过最大重试次数进入 `FAILED` 状态时，待 Broker 恢复后执行以下 SQL 将目标事件重置为 `PENDING`（复用原 `event_id`，消费端天然幂等）：
+
+```sql
+-- 1) 查看失败事件摘要
+SELECT id, event_id, event_type, attempt_count, last_error, created_at
+FROM event_outbox
+WHERE status = 'FAILED'
+ORDER BY id ASC
+LIMIT 50;
+
+-- 2) 重放指定失败事件（交由补偿发布器重新投递）
+UPDATE event_outbox
+SET status = 'PENDING', attempt_count = 0, next_attempt_at = UTC_TIMESTAMP(6), last_error = NULL
+WHERE status = 'FAILED' AND id = <目标事件ID>;
+```
+
