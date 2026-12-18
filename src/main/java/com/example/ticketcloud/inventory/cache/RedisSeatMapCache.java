@@ -3,6 +3,7 @@ package com.example.ticketcloud.inventory.cache;
 import com.example.ticketcloud.web.dto.CompactSeatMapResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -25,21 +26,34 @@ public class RedisSeatMapCache {
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final LocalSeatMapCache localSeatMapCache;
     private final boolean cacheEnabled;
     private final Duration layoutTtl;
     private final Duration availabilityTtl;
 
+    @Autowired
     public RedisSeatMapCache(
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
+            LocalSeatMapCache localSeatMapCache,
             @Value("${ticket.seat-map.cache.enabled:true}") boolean cacheEnabled,
             @Value("${ticket.seat-map.cache.layout-ttl-seconds:86400}") long layoutTtlSeconds,
             @Value("${ticket.seat-map.cache.availability-ttl-seconds:3}") long availabilityTtlSeconds) {
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
+        this.localSeatMapCache = localSeatMapCache;
         this.cacheEnabled = cacheEnabled;
         this.layoutTtl = Duration.ofSeconds(Math.max(1, layoutTtlSeconds));
         this.availabilityTtl = Duration.ofSeconds(Math.max(1, availabilityTtlSeconds));
+    }
+
+    public RedisSeatMapCache(
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            boolean cacheEnabled,
+            long layoutTtlSeconds,
+            long availabilityTtlSeconds) {
+        this(redisTemplate, objectMapper, null, cacheEnabled, layoutTtlSeconds, availabilityTtlSeconds);
     }
 
     public boolean isCacheEnabled() {
@@ -108,9 +122,10 @@ public class RedisSeatMapCache {
         }
     }
 
-    /** 在库存变更事务真正提交之后删除动态可售位图；若事务回滚则不会触发失效。 */
+    /** 在库存变更事务真正提交之后同步失效本机 L1 缓存与 Redis 动态可售位图；若事务回滚则不会触发失效。 */
     public void evictAvailabilityAfterCommit(Long sessionId) {
-        if (!cacheEnabled || sessionId == null) {
+        boolean localEnabled = localSeatMapCache != null && localSeatMapCache.isEnabled();
+        if ((!cacheEnabled && !localEnabled) || sessionId == null) {
             return;
         }
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -126,6 +141,12 @@ public class RedisSeatMapCache {
     }
 
     private void deleteAvailabilityQuietly(Long sessionId) {
+        if (localSeatMapCache != null) {
+            localSeatMapCache.invalidate(sessionId);
+        }
+        if (!cacheEnabled) {
+            return;
+        }
         try {
             redisTemplate.delete(availabilityKey(sessionId));
         } catch (Exception ex) {

@@ -7,6 +7,7 @@ import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.common.resilience.SentinelGuard;
 import com.example.ticketcloud.common.resilience.SentinelRuleConfig;
 import com.example.ticketcloud.common.service.DatabaseTimeService;
+import com.example.ticketcloud.inventory.cache.LocalSeatMapCache;
 import com.example.ticketcloud.inventory.cache.RedisInventoryPreDeductService;
 import com.example.ticketcloud.inventory.cache.RedisSeatMapCache;
 import com.example.ticketcloud.inventory.cache.RedissonClientHolder;
@@ -43,6 +44,7 @@ public class SeatMapService {
     private final TicketSessionService ticketSessionService;
     private final TicketSessionSeatService ticketSessionSeatService;
     private final DatabaseTimeService databaseTimeService;
+    private final LocalSeatMapCache localSeatMapCache;
     private final RedisSeatMapCache redisSeatMapCache;
     private final RedisInventoryPreDeductService redisInventoryPreDeductService;
     private final RedissonClientHolder redissonClientHolder;
@@ -59,6 +61,7 @@ public class SeatMapService {
             TicketSessionService ticketSessionService,
             TicketSessionSeatService ticketSessionSeatService,
             DatabaseTimeService databaseTimeService,
+            LocalSeatMapCache localSeatMapCache,
             RedisSeatMapCache redisSeatMapCache,
             RedisInventoryPreDeductService redisInventoryPreDeductService,
             RedissonClientHolder redissonClientHolder,
@@ -70,6 +73,7 @@ public class SeatMapService {
         this.ticketSessionService = ticketSessionService;
         this.ticketSessionSeatService = ticketSessionSeatService;
         this.databaseTimeService = databaseTimeService;
+        this.localSeatMapCache = localSeatMapCache;
         this.redisSeatMapCache = redisSeatMapCache;
         this.redisInventoryPreDeductService = redisInventoryPreDeductService;
         this.redissonClientHolder = redissonClientHolder;
@@ -86,7 +90,7 @@ public class SeatMapService {
             TicketSessionSeatService ticketSessionSeatService,
             DatabaseTimeService databaseTimeService) {
         this(seatQueryService, ticketSessionService, ticketSessionSeatService, databaseTimeService,
-                null, null, null, null, 4, 32, 200L);
+                null, null, null, null, null, 4, 32, 200L);
     }
 
     /** 将按 seat_offset 升序排列的座位列表编码为低位优先（LSB-first）Base64 可售位图。 */
@@ -108,16 +112,26 @@ public class SeatMapService {
         return Base64.getEncoder().encodeToString(bitmap);
     }
 
-    /** 查询对外可见场次的紧凑座位图：先验公开可见性，再读 Redis，未命中/故障时走受控回源。 */
+    /** 查询对外可见场次的紧凑座位图：依次读取 Caffeine L1 → Redis L2 → 受控回源 MySQL。 */
     public CompactSeatMapResponse getCompactPublicSeatMap(Long sessionId) {
         TicketSession session = ticketSessionService.findById(sessionId);
         if (session == null || (!"PUBLISHED".equals(session.getStatus()) && !"STOPPED".equals(session.getStatus()))) {
             return null;
         }
 
+        if (localSeatMapCache != null) {
+            Optional<CompactSeatMapResponse> localCached = localSeatMapCache.get(sessionId);
+            if (localCached.isPresent()) {
+                return localCached.get();
+            }
+        }
+
         if (redisSeatMapCache != null) {
             Optional<CompactSeatMapResponse> cached = redisSeatMapCache.getCompactSeatMap(sessionId);
             if (cached.isPresent()) {
+                if (localSeatMapCache != null) {
+                    localSeatMapCache.put(sessionId, cached.get());
+                }
                 return cached.get();
             }
         }
@@ -148,6 +162,9 @@ public class SeatMapService {
             if (redisInventoryPreDeductService != null) {
                 redisInventoryPreDeductService.preheatStock(session, seats);
             }
+        }
+        if (localSeatMapCache != null) {
+            localSeatMapCache.put(sessionId, snapshot);
         }
         return new PreheatSessionResponse(sessionId.toString(), LAYOUT_VERSION, snapshot.seatCount());
     }
@@ -184,10 +201,19 @@ public class SeatMapService {
                 }
             }
 
-            // 拿到回源许可/分布式锁后二次检查缓存，避免惊群重复查库
+            // 拿到回源许可/分布式锁后二次检查 L1 与 L2 缓存，避免惊群重复查库
+            if (localSeatMapCache != null) {
+                Optional<CompactSeatMapResponse> localRecheck = localSeatMapCache.get(sessionId);
+                if (localRecheck.isPresent()) {
+                    return localRecheck.get();
+                }
+            }
             if (redisSeatMapCache != null) {
                 Optional<CompactSeatMapResponse> recheck = redisSeatMapCache.getCompactSeatMap(sessionId);
                 if (recheck.isPresent()) {
+                    if (localSeatMapCache != null) {
+                        localSeatMapCache.put(sessionId, recheck.get());
+                    }
                     return recheck.get();
                 }
             }
@@ -199,6 +225,9 @@ public class SeatMapService {
                     : loadSnapshotFromDatabase(sessionId);
             if (redisSeatMapCache != null) {
                 redisSeatMapCache.putSnapshot(sessionId, snapshot);
+            }
+            if (localSeatMapCache != null) {
+                localSeatMapCache.put(sessionId, snapshot);
             }
             return snapshot;
         } catch (InterruptedException ex) {
