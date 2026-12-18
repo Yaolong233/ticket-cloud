@@ -5,7 +5,12 @@ import com.example.ticketcloud.booking.service.TicketOrderService;
 import com.example.ticketcloud.common.exception.BusinessConflictException;
 import com.example.ticketcloud.common.exception.ErrorCode;
 import com.example.ticketcloud.inventory.cache.RedisInventoryPreDeductService;
+import com.example.ticketcloud.messaging.AsyncOrderProducer;
+import com.example.ticketcloud.messaging.model.AsyncOrderMessage;
 import com.example.ticketcloud.web.dto.CreateOrderRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
@@ -16,22 +21,35 @@ import java.util.function.Supplier;
 @Service
 public class OrderPlacementService {
 
+    private static final Logger log = LoggerFactory.getLogger(OrderPlacementService.class);
     private static final int MAX_AUTO_CONTENTION_ATTEMPTS = 5;
 
     private final OrderRequestNormalizer orderRequestNormalizer;
     private final TicketOrderService ticketOrderService;
     private final OrderCreationService orderCreationService;
     private final RedisInventoryPreDeductService redisInventoryPreDeductService;
+    private final AsyncOrderProducer asyncOrderProducer;
+
+    @Autowired
+    public OrderPlacementService(
+            OrderRequestNormalizer orderRequestNormalizer,
+            TicketOrderService ticketOrderService,
+            OrderCreationService orderCreationService,
+            RedisInventoryPreDeductService redisInventoryPreDeductService,
+            AsyncOrderProducer asyncOrderProducer) {
+        this.orderRequestNormalizer = orderRequestNormalizer;
+        this.ticketOrderService = ticketOrderService;
+        this.orderCreationService = orderCreationService;
+        this.redisInventoryPreDeductService = redisInventoryPreDeductService;
+        this.asyncOrderProducer = asyncOrderProducer;
+    }
 
     public OrderPlacementService(
             OrderRequestNormalizer orderRequestNormalizer,
             TicketOrderService ticketOrderService,
             OrderCreationService orderCreationService,
             RedisInventoryPreDeductService redisInventoryPreDeductService) {
-        this.orderRequestNormalizer = orderRequestNormalizer;
-        this.ticketOrderService = ticketOrderService;
-        this.orderCreationService = orderCreationService;
-        this.redisInventoryPreDeductService = redisInventoryPreDeductService;
+        this(orderRequestNormalizer, ticketOrderService, orderCreationService, redisInventoryPreDeductService, null);
     }
 
     /** 统一入口：校验手动选座与自动连座二选一并分发下单。 */
@@ -67,6 +85,18 @@ public class OrderPlacementService {
                     RedisInventoryPreDeductService.PreDeductOutcome outcome =
                             redisInventoryPreDeductService.tryPreDeductManual(
                                     normalizedSessionId, userId, normalizedSeatIds);
+                    if (outcome == RedisInventoryPreDeductService.PreDeductOutcome.DEDUCTED
+                            && asyncOrderProducer != null
+                            && asyncOrderProducer.isEnabled()) {
+                        try {
+                            asyncOrderProducer.sendAsyncOrder(new AsyncOrderMessage(
+                                    1, userId, normalizedSessionId, normalizedSeatIds, normalizedKey, requestHash));
+                            return OrderPlacementResult.queued(normalizedKey, normalizedSessionId, normalizedSeatIds);
+                        } catch (RuntimeException mqEx) {
+                            log.warn("异步建单 MQ 投递失败，平滑降级同步落库: sessionId={}, key={}, reason={}",
+                                    normalizedSessionId, normalizedKey, mqEx.getMessage());
+                        }
+                    }
                     try {
                         OrderPlacementResult result = orderCreationService.createManualOrder(
                                 userId, normalizedSessionId, normalizedSeatIds, normalizedKey, requestHash);

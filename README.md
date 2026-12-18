@@ -104,7 +104,7 @@ flowchart TB
 | **M1** | TASK-01 ~ TASK-12 | 认证/CSRF/RBAC、演出/场次/万座初始化、防超卖锁序下单、限购账本、幂等、支付/取消/超时关单、用户端 & 管理端页面、Docker Compose + Nginx TLS | ✅ 已完成 |
 | **M2** | TASK-13 ~ TASK-17（含 16B/16C） | 自动连座选座、LSB-first BitMap 紧凑座位图、Redis 双 Key 缓存 + Redisson、Sentinel 限流熔断、Redis+Lua 原子预扣、前端位图渲染与 k6 压测脚本 | ✅ 已完成 |
 | **M3** | TASK-18 ~ TASK-25 | 候补登记与 FIFO 自动兑现、Transactional Outbox + Canal CDC Binlog 实时中继 + 补偿发布器、RocketMQ 5.x 定时关单与幂等消费、发布检查单与运维手册 | ✅ 已完成 |
-| **M3+** | TASK-26 ~ TASK-28 | Caffeine 本地 L1 缓存（防 Redis 热 Key）、Spring Session + Redis 无状态化 & 分布式任务锁、热门场次 RocketMQ 异步建单削峰（`202 Accepted`） | 🚧 规划中 |
+| **M3+** | TASK-26 ~ TASK-28 | Caffeine 本地 L1 缓存（防 Redis 热 Key）、Spring Session + Redis 无状态化 & 分布式任务锁、热门场次 RocketMQ 异步建单削峰（`202 Accepted`） | ✅ 已完成 |
 
 ---
 

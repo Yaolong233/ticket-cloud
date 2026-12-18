@@ -15,6 +15,7 @@ import com.example.ticketcloud.common.resilience.SentinelRuleConfig;
 import com.example.ticketcloud.identity.model.AppUser;
 import com.example.ticketcloud.identity.service.UserQueryService;
 import com.example.ticketcloud.web.dto.CreateOrderRequest;
+import com.example.ticketcloud.web.dto.OrderAcceptedResponse;
 import com.example.ticketcloud.web.dto.PageResponse;
 import com.example.ticketcloud.web.dto.TicketOrderResponse;
 import jakarta.validation.Valid;
@@ -85,9 +86,9 @@ public class TicketOrderController {
         }
     }
 
-    /** 校验下单请求（支持手动选座或自动连座）并返回新订单或同一次购买的原订单。 */
+    /** 校验下单请求（支持手动选座、自动连座以及热门场次异步排队 202 Accepted）。 */
     @PostMapping("/api/v1/orders")
-    public ResponseEntity<TicketOrderResponse> placeOrder(
+    public ResponseEntity<?> placeOrder(
             Authentication authentication,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreateOrderRequest request) {
@@ -99,11 +100,48 @@ public class TicketOrderController {
         if (result == null) {
             throw new ResourceNotFoundException(ErrorCode.SESSION_NOT_FOUND, "场次不存在");
         }
+        if (result.queued()) {
+            List<String> seatIdStrings = result.seatIds() == null
+                    ? List.of()
+                    : result.seatIds().stream().map(String::valueOf).toList();
+            OrderAcceptedResponse accepted = new OrderAcceptedResponse(
+                    "QUEUED",
+                    result.idempotencyKey(),
+                    result.sessionId() == null ? null : result.sessionId().toString(),
+                    seatIdStrings,
+                    "已进入抢票排队，请通过幂等键轮询成单结果"
+            );
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(accepted);
+        }
         TicketOrderResponse response = toResponse(result.order());
         if (result.created()) {
             return ResponseEntity.status(HttpStatus.CREATED).body(response);
         }
         return ResponseEntity.ok(response);
+    }
+
+    /** 按幂等键轮询异步排队订单结果：已落库返回 200 完整订单，仍在排队返回 202 QUEUED（TASK-28）。 */
+    @GetMapping("/api/v1/orders/by-idempotency-key/{key}")
+    public ResponseEntity<?> findByIdempotencyKey(
+            @PathVariable("key") String key, Authentication authentication) {
+        if (key == null || key.isBlank() || key.trim().length() > 64) {
+            throw new IllegalArgumentException("Idempotency-Key 不合法");
+        }
+        AppUser user = requireUser(authentication);
+        String trimmedKey = key.trim();
+        String lookupKey = trimmedKey.startsWith("user:") ? trimmedKey : "user:" + trimmedKey;
+        TicketOrder order = ticketOrderService.findByUserIdAndIdempotencyKey(user.getId(), lookupKey);
+        if (order != null) {
+            return ResponseEntity.ok(toResponse(order));
+        }
+        OrderAcceptedResponse pending = new OrderAcceptedResponse(
+                "QUEUED",
+                trimmedKey,
+                null,
+                List.of(),
+                "订单正在异步创建中，请稍后重试查询"
+        );
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(pending);
     }
 
     /** 按订单编号和用户编号查询本人订单。 */
